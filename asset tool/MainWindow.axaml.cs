@@ -157,20 +157,20 @@ namespace asset_tool
 
         private async void OnOpenClick(object? sender, RoutedEventArgs e)
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "PNG 열기",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
-                {
-                    new FilePickerFileType("PNG 이미지") { Patterns = new[] { "*.png" } }
-                }
-            });
-
-            if (files.Count == 0) return;
-
             try
             {
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "PNG 열기",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("PNG 이미지") { Patterns = new[] { "*.png" } }
+                    }
+                });
+
+                if (files.Count == 0) return;
+
                 byte[] bytes;
                 await using (var stream = await files[0].OpenReadAsync())
                 using (var ms = new MemoryStream())
@@ -218,28 +218,28 @@ namespace asset_tool
 
         private async void OnAtlasOpenClick(object? sender, RoutedEventArgs e)
         {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "아틀라스 열기",
-                AllowMultiple = false,
-                FileTypeFilter = new[]
-                {
-                    new FilePickerFileType("Spine Atlas") { Patterns = new[] { "*.atlas", "*.atlas.txt" } }
-                }
-            });
-
-            if (files.Count == 0) return;
-
-            var file = files[0];
-            var localPath = file.TryGetLocalPath();
-            if (localPath is null)
-            {
-                StatusText.Text = "아틀라스 파일 경로를 읽을 수 없습니다.";
-                return;
-            }
-
             try
             {
+                var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+                {
+                    Title = "아틀라스 열기",
+                    AllowMultiple = false,
+                    FileTypeFilter = new[]
+                    {
+                        new FilePickerFileType("Spine Atlas") { Patterns = new[] { "*.atlas", "*.atlas.txt" } }
+                    }
+                });
+
+                if (files.Count == 0) return;
+
+                var file = files[0];
+                var localPath = file.TryGetLocalPath();
+                if (localPath is null)
+                {
+                    StatusText.Text = "아틀라스 파일 경로를 읽을 수 없습니다.";
+                    return;
+                }
+
                 var pages = AtlasParser.Parse(localPath);
                 _atlasPages = pages;
                 AtlasPathText.Text = file.Name;
@@ -395,51 +395,54 @@ namespace asset_tool
 
         private async void OnExportClick(object? sender, RoutedEventArgs e)
         {
-            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "내보낼 폴더 선택",
-                AllowMultiple = false
-            });
-
-            if (folders.Count == 0) return;
-
-            var folderPath = folders[0].TryGetLocalPath();
-            if (folderPath is null)
-            {
-                StatusText.Text = "선택한 폴더의 경로를 읽을 수 없습니다.";
-                return;
-            }
-
-            var namer = new ExportNamer(SelectedNamingMode);
-            var jobs = Parts.Where(p => p.Include)
-                            .Select((p, i) => (Path: Path.Combine(folderPath, namer.Next(p.Name, $"part_{i + 1:D2}") + ".png"), Data: p.PngData))
-                            .ToList();
-
-            SetBusy(true);
             try
             {
-                int overwritten = await Task.Run(() =>
+                var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
                 {
-                    int count = 0;
-                    foreach (var (path, data) in jobs)
-                    {
-                        if (File.Exists(path)) count++;
-                        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                        File.WriteAllBytes(path, data);
-                    }
-                    return count;
+                    Title = "내보낼 폴더 선택",
+                    AllowMultiple = false
                 });
 
-                var overwriteNote = overwritten > 0 ? $" (기존 파일 {overwritten}개를 덮어씀)" : "";
-                StatusText.Text = $"{jobs.Count}개 파일을 저장했습니다: {folderPath}{overwriteNote}";
+                if (folders.Count == 0) return;
+
+                var folderPath = folders[0].TryGetLocalPath();
+                if (folderPath is null)
+                {
+                    StatusText.Text = "선택한 폴더의 경로를 읽을 수 없습니다.";
+                    return;
+                }
+
+                var namer = new ExportNamer(SelectedNamingMode);
+                var jobs = Parts.Where(p => p.Include)
+                                .Select((p, i) => (Path: Path.Combine(folderPath, namer.Next(p.Name, $"part_{i + 1:D2}") + ".png"), Data: p.PngData))
+                                .ToList();
+
+                SetBusy(true);
+                try
+                {
+                    int overwritten = await Task.Run(() =>
+                    {
+                        int count = 0;
+                        foreach (var (path, data) in jobs)
+                        {
+                            if (File.Exists(path)) count++;
+                            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                            File.WriteAllBytes(path, data);
+                        }
+                        return count;
+                    });
+
+                    var overwriteNote = overwritten > 0 ? $" (기존 파일 {overwritten}개를 덮어씀)" : "";
+                    StatusText.Text = $"{jobs.Count}개 파일을 저장했습니다: {folderPath}{overwriteNote}";
+                }
+                finally
+                {
+                    SetBusy(false);
+                }
             }
             catch (Exception ex)
             {
                 ShowError("내보내기 중 오류", ex);
-            }
-            finally
-            {
-                SetBusy(false);
             }
         }
 
@@ -447,85 +450,88 @@ namespace asset_tool
 
         private async void OnBatchClick(object? sender, RoutedEventArgs e)
         {
-            var inputs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "일괄 처리할 폴더 선택 (.atlas와 PNG가 들어 있는 상위 폴더)",
-                AllowMultiple = false
-            });
-            if (inputs.Count == 0) return;
-
-            var inputPath = inputs[0].TryGetLocalPath();
-            if (inputPath is null)
-            {
-                StatusText.Text = "입력 폴더의 경로를 읽을 수 없습니다.";
-                return;
-            }
-
-            var outputs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
-            {
-                Title = "결과를 저장할 폴더 선택 (입력 폴더와 다른 곳)",
-                AllowMultiple = false,
-                SuggestedStartLocation = inputs[0]
-            });
-            if (outputs.Count == 0) return;
-
-            var outputPath = outputs[0].TryGetLocalPath();
-            if (outputPath is null)
-            {
-                StatusText.Text = "출력 폴더의 경로를 읽을 수 없습니다.";
-                return;
-            }
-
-            var options = new BatchOptions
-            {
-                Extract = BuildExtractOptions(),
-                Naming = SelectedNamingMode,
-                CopyUnusedPngs = CopyUnusedCheckBox.IsChecked == true
-            };
-
-            _log.Clear();
-            LogBox.Text = string.Empty;
-            LeftTabs.SelectedItem = LogTab;
-            BatchProgressBar.Value = 0;
-            BatchProgressText.Text = string.Empty;
-            StatusText.Text = "일괄 처리 중...";
-
-            var cts = new CancellationTokenSource();
-            _batchCts = cts;
-            var progress = new Progress<BatchProgress>(p =>
-            {
-                if (p.Total > 0)
-                {
-                    BatchProgressBar.Maximum = p.Total;
-                    BatchProgressBar.Value = p.Done;
-                    BatchProgressText.Text = $"{p.Done} / {p.Total}";
-                }
-                if (p.LogLine != null)
-                    AppendLog(p.LogLine);
-            });
-
-            SetBusy(true, batch: true);
             try
             {
-                var summary = await Task.Run(() => BatchProcessor.Run(inputPath, outputPath, options, progress, cts.Token), cts.Token);
-                StatusText.Text = $"일괄 처리 완료: 아틀라스 {summary.Atlases}개 → 파츠 {summary.Parts}개 저장 " +
-                                  $"(겹침 정리 {summary.CleanedRegions}개 리전, 복사한 PNG {summary.CopiedPngs}개, " +
-                                  $"경고 {summary.Warnings}개, 실패 {summary.Failures}개). 로그 파일: {summary.LogPath}";
-            }
-            catch (OperationCanceledException)
-            {
-                AppendLog("— 취소됨 —");
-                StatusText.Text = "일괄 처리를 취소했습니다. 이미 저장된 파일은 그대로 남아 있습니다.";
+                var inputs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = "일괄 처리할 폴더 선택 (.atlas와 PNG가 들어 있는 상위 폴더)",
+                    AllowMultiple = false
+                });
+                if (inputs.Count == 0) return;
+
+                var inputPath = inputs[0].TryGetLocalPath();
+                if (inputPath is null)
+                {
+                    StatusText.Text = "입력 폴더의 경로를 읽을 수 없습니다.";
+                    return;
+                }
+
+                var outputs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+                {
+                    Title = "결과를 저장할 폴더 선택 (입력 폴더와 다른 곳)",
+                    AllowMultiple = false,
+                    SuggestedStartLocation = inputs[0]
+                });
+                if (outputs.Count == 0) return;
+
+                var outputPath = outputs[0].TryGetLocalPath();
+                if (outputPath is null)
+                {
+                    StatusText.Text = "출력 폴더의 경로를 읽을 수 없습니다.";
+                    return;
+                }
+
+                var options = new BatchOptions
+                {
+                    Extract = BuildExtractOptions(),
+                    Naming = SelectedNamingMode,
+                    CopyUnusedPngs = CopyUnusedCheckBox.IsChecked == true
+                };
+
+                _log.Clear();
+                LogBox.Text = string.Empty;
+                LeftTabs.SelectedItem = LogTab;
+                BatchProgressBar.Value = 0;
+                BatchProgressText.Text = string.Empty;
+                StatusText.Text = "일괄 처리 중...";
+
+                var cts = new CancellationTokenSource();
+                _batchCts = cts;
+                var progress = new Progress<BatchProgress>(p =>
+                {
+                    if (p.Total > 0)
+                    {
+                        BatchProgressBar.Maximum = p.Total;
+                        BatchProgressBar.Value = p.Done;
+                        BatchProgressText.Text = $"{p.Done} / {p.Total}";
+                    }
+                    if (p.LogLine != null)
+                        AppendLog(p.LogLine);
+                });
+
+                SetBusy(true, batch: true);
+                try
+                {
+                    var summary = await Task.Run(() => BatchProcessor.Run(inputPath, outputPath, options, progress, cts.Token), cts.Token);
+                    StatusText.Text = $"일괄 처리 완료: 아틀라스 {summary.Atlases}개 → 파츠 {summary.Parts}개 저장 " +
+                                      $"(겹침 정리 {summary.CleanedRegions}개 리전, 복사한 PNG {summary.CopiedPngs}개, " +
+                                      $"경고 {summary.Warnings}개, 실패 {summary.Failures}개). 로그 파일: {summary.LogPath}";
+                }
+                catch (OperationCanceledException)
+                {
+                    AppendLog("— 취소됨 —");
+                    StatusText.Text = "일괄 처리를 취소했습니다. 이미 저장된 파일은 그대로 남아 있습니다.";
+                }
+                finally
+                {
+                    _batchCts = null;
+                    cts.Dispose();
+                    SetBusy(false);
+                }
             }
             catch (Exception ex)
             {
                 ShowError("일괄 처리 중 오류", ex);
-            }
-            finally
-            {
-                _batchCts = null;
-                cts.Dispose();
-                SetBusy(false);
             }
         }
 
