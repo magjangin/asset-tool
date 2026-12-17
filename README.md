@@ -1,3 +1,5 @@
+[한국어](README.md) · [English](README.en.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
+
 # asset-tool (Spine Part Splitter)
 
 뮤즈대시 같은 Unity 게임에서 추출한 **Spine 텍스처(PNG)를 파츠별 PNG로 잘라내는** 데스크톱 도구입니다.
