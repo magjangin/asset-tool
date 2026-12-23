@@ -32,3 +32,12 @@
 | [environment-and-build.md](docs/handover/environment-and-build.md) | 런타임(`net10.0`)·`.csproj` 구성, 빌드/배포 명령, 다음 작업자 안내 |
 | [dead-ends.md](docs/handover/dead-ends.md) | 시도했다가 실패·주의가 필요한 10개 항목(원문 코드 주석·문서 인용) |
 | [README.md](README.md) | 프로젝트 기본 사용법, Spine CLI 설정, 일괄 처리·애니메이션 추출 안내 |
+
+## 화면 모양 (2026-12-23)
+
+- 왼쪽에 할 일을 순서대로 둔다: 1 파일 열기 → 2 파츠로 나누기 → 3 저장. 폴더 일괄 처리는 옆 탭으로 나눴고, 자르는 방식·파일 이름은 두 탭이 함께 쓰므로 탭 밖에 접어 뒀다.
+- 강조색 버튼은 언제나 하나, 지금 누를 차례인 것이다(`UpdateActionButtons`).
+- `.atlas`·PNG·폴더를 창에 끌어다 놓을 수 있다. 아틀라스 열기와 일괄 처리는 경로를 받는 함수(`OpenAtlasAsync`, `RunBatchAsync`)로 떼어 버튼과 끌어다 놓기가 같은 길을 쓴다.
+- `Styles/Hwa.axaml`은 도구 31곳이 함께 쓰는 공통 모양이다(버튼·탭 크기, 카드, 순서 번호, 빈 목록 안내). **이 저장소에서만 고치지 말 것.** 이 도구에만 필요한 모양은 `App.axaml`이나 화면 파일에 둔다. 강조색과 바탕색은 `App.axaml`의 `FluentTheme.Palettes`에 있다.
+- 빈 목록에는 다음에 할 일을 적는다(`StackPanel Classes="empty"`). 목록 항목 수 바인딩은 `IsVisible="{Binding !#목록이름.ItemCount}"`.
+- 화면 확인은 Avalonia.Headless로 실제 앱을 창 없이 띄워 그림으로 뽑아서 했다(어두운 테마). 마우스로 직접 눌러 보는 실기는 하지 않았다.

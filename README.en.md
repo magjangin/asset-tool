@@ -51,6 +51,7 @@ Built with Avalonia UI + SkiaSharp.
 - When existing files are overwritten, the status bar tells you how many were overwritten.
 
 ### Other
+- You can open an `.atlas`, a PNG or a folder by dropping it onto the window. A folder starts batch processing.
 - PNGs are read and written in straight alpha as is, so even the colors of nearly transparent pixels are preserved losslessly.
 - A checkerboard background is drawn behind previews and thumbnails so that both white fx lines and dark shadows are visible.
 - Heavy work runs in the background so the UI does not freeze. Errors are shown in the status bar without closing the program.

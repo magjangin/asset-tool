@@ -5,7 +5,7 @@
         xmlns:local="using:asset_tool"
         mc:Ignorable="d" d:DesignWidth="1400" d:DesignHeight="900"
         x:Class="asset_tool.MainWindow"
-        Width="1400" Height="900"
+        Width="1400" Height="900" MinWidth="1080" MinHeight="620"
         WindowStartupLocation="CenterScreen"
         Title="Spine Part Splitter">
     <Window.Resources>
@@ -20,101 +20,179 @@
         </DrawingBrush>
     </Window.Resources>
 
-    <Grid RowDefinitions="Auto,*,Auto" Margin="10">
-        <StackPanel Grid.Row="0" Orientation="Vertical" Spacing="6" Margin="0,0,0,10">
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button x:Name="OpenButton" Content="PNG 열기" Click="OnOpenClick"/>
-                <TextBlock x:Name="FilePathText" VerticalAlignment="Center" Text="(파일 없음)"/>
-                <Button x:Name="SplitButton" Content="자동 감지로 분리" Click="OnSplitClick" IsEnabled="False"/>
-                <Button x:Name="AtlasOpenButton" Content="아틀라스 불러오기 (.atlas)" Click="OnAtlasOpenClick"/>
-                <TextBlock x:Name="AtlasPathText" VerticalAlignment="Center" Text="(아틀라스 없음)"/>
-                <Button x:Name="AtlasSplitButton" Content="아틀라스로 분리" Click="OnAtlasSplitClick" IsEnabled="False"/>
-            </StackPanel>
+    <Grid RowDefinitions="*,Auto" ColumnDefinitions="340,*,350" ColumnSpacing="12" RowSpacing="10" Margin="12">
 
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <CheckBox x:Name="OverlapCheckBox" IsChecked="True"
-                          Content="겹친 리전에 끼어든 옆 파츠 제거 (아틀라스 좌표 기준 · 노트/캐릭터 공통)"
-                          ToolTip.Tip="리전 사각형끼리 겹칠 때만 동작합니다. 겹침이 없는 아틀라스(대부분의 노트)는 원본 그대로 잘라냅니다."/>
-                <CheckBox x:Name="RestoreOrigCheckBox" Content="잘린 여백 복원 (orig/offset)"
-                          ToolTip.Tip="패킹할 때 잘려 나간 투명 여백을 되살려 원본 이미지 크기로 저장합니다. Spine에서 다시 패킹할 때 유용합니다."/>
-                <TextBlock Text="파일 이름:" VerticalAlignment="Center"/>
-                <ComboBox x:Name="NamingComboBox" SelectedIndex="0" MinWidth="200">
-                    <ComboBoxItem Content="폴더 구조 유지 (0103/images_air/fx)"/>
-                    <ComboBoxItem Content="폴더를 _로 연결 (0103_images_air_fx)"/>
-                    <ComboBoxItem Content="마지막 이름만 (fx)"/>
-                </ComboBox>
-            </StackPanel>
+        <!-- 왼쪽: 할 일을 위에서 아래로. 한 장씩 / 폴더 통째로 두 길을 나누고, 자르는 방식은 둘이 함께 쓴다. -->
+        <ScrollViewer Grid.Column="0">
+            <StackPanel Spacing="10">
+                <TabControl x:Name="ModeTabs" Padding="0">
+                    <TabItem Header="한 장씩">
+                        <StackPanel Spacing="10" Margin="0,10,0,0">
+                            <Border Classes="card">
+                                <StackPanel Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Border Classes="num"><TextBlock Text="1"/></Border>
+                                        <TextBlock Classes="section" Text="파일 열기"/>
+                                    </StackPanel>
+                                    <TextBlock Classes="hint" Text="아틀라스를 열면 짝이 되는 PNG도 근처 폴더에서 찾아 함께 엽니다. 창에 끌어다 놓아도 됩니다."/>
+                                    <Button x:Name="AtlasOpenButton" Content="아틀라스 열기 (.atlas)" Click="OnAtlasOpenClick" HorizontalAlignment="Stretch"/>
+                                    <TextBlock x:Name="AtlasPathText" Classes="hint" Text="(아틀라스 없음)"/>
+                                    <Button x:Name="OpenButton" Content="PNG 열기" Click="OnOpenClick" HorizontalAlignment="Stretch"/>
+                                    <TextBlock x:Name="FilePathText" Classes="hint" Text="(파일 없음)"/>
+                                </StackPanel>
+                            </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <CheckBox x:Name="CutoutCheckBox" Content="색 기반 가장자리 누끼 (구버전)"
-                          ToolTip.Tip="모서리 색과 비슷한 픽셀을 지웁니다. 아틀라스와 PNG가 서로 안 맞을 때만 쓰세요. 정상 아틀라스에서는 파츠 일부가 지워질 수 있습니다."/>
-                <TextBlock Text="허용 오차:" VerticalAlignment="Center"
-                           IsEnabled="{Binding #CutoutCheckBox.IsChecked}"/>
-                <NumericUpDown x:Name="CutoutToleranceBox" Value="100" Minimum="0" Maximum="255" Increment="5"
-                               FormatString="0" Width="120"
-                               IsEnabled="{Binding #CutoutCheckBox.IsChecked}"/>
-                <CheckBox x:Name="IslandCheckBox" Content="안쪽의 작은 다른 색 덩어리 제거 (동공·하이라이트도 지워질 수 있음)"
-                          IsEnabled="{Binding #CutoutCheckBox.IsChecked}"/>
-            </StackPanel>
+                            <Border Classes="card">
+                                <StackPanel Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Border Classes="num"><TextBlock Text="2"/></Border>
+                                        <TextBlock Classes="section" Text="파츠로 나누기"/>
+                                    </StackPanel>
+                                    <Button x:Name="AtlasSplitButton" Content="아틀라스로 분리" Click="OnAtlasSplitClick" IsEnabled="False" HorizontalAlignment="Stretch"
+                                            ToolTip.Tip="아틀라스에 적힌 좌표와 이름대로 정확하게 자릅니다. 아틀라스가 있으면 이쪽을 쓰세요."/>
+                                    <Button x:Name="SplitButton" Content="자동 감지로 분리" Click="OnSplitClick" IsEnabled="False" HorizontalAlignment="Stretch"
+                                            ToolTip.Tip="아틀라스가 없을 때, 떨어져 있는 그림 덩어리마다 하나씩 자릅니다. 이름은 part_01부터 붙습니다."/>
+                                </StackPanel>
+                            </Border>
 
-            <StackPanel Orientation="Horizontal" Spacing="10">
-                <Button x:Name="BatchButton" Content="폴더 일괄 처리..." Click="OnBatchClick"
-                        ToolTip.Tip="폴더 안의 모든 .atlas를 찾아 PNG를 자동으로 짝지어 분리합니다 (TextAsset / Texture2D 처럼 따로 있어도 됨)."/>
-                <Button x:Name="CancelBatchButton" Content="취소" Click="OnCancelBatchClick" IsEnabled="False"/>
-                <CheckBox x:Name="CopyUnusedCheckBox" IsChecked="True" Content="아틀라스에 안 쓰인 PNG도 복사 (예: 0102 롱노트)"/>
-                <ProgressBar x:Name="BatchProgressBar" Width="260" Minimum="0" Maximum="1" Value="0" VerticalAlignment="Center"/>
-                <TextBlock x:Name="BatchProgressText" VerticalAlignment="Center" Foreground="Gray"/>
-            </StackPanel>
-        </StackPanel>
+                            <Border Classes="card">
+                                <StackPanel Spacing="8">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Border Classes="num"><TextBlock Text="3"/></Border>
+                                        <TextBlock Classes="section" Text="저장"/>
+                                    </StackPanel>
+                                    <TextBlock Classes="hint" Text="오른쪽 목록에서 체크한 파츠만 PNG로 저장합니다."/>
+                                    <Button x:Name="ExportButton" Content="선택한 파츠 내보내기" Click="OnExportClick" IsEnabled="False" HorizontalAlignment="Stretch"/>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                    </TabItem>
 
-        <Grid Grid.Row="1" ColumnDefinitions="*,360">
-            <TabControl x:Name="LeftTabs" Grid.Column="0" Padding="0">
-                <TabItem Header="미리보기" FontSize="15">
-                    <Border BorderBrush="Gray" BorderThickness="1" Background="{StaticResource CheckerBrush}">
+                    <TabItem x:Name="BatchTab" Header="폴더 통째로">
+                        <Border Classes="card" Margin="0,10,0,0">
+                            <StackPanel Spacing="8">
+                                <TextBlock Classes="hint" Text="폴더 안의 모든 .atlas를 찾아 PNG와 짝지어 한 번에 나눕니다. TextAsset과 Texture2D처럼 폴더가 달라도 됩니다."/>
+                                <CheckBox x:Name="CopyUnusedCheckBox" IsChecked="True">
+                                    <TextBlock Text="아틀라스에 안 쓰인 PNG도 복사 (예: 0102 롱노트)" TextWrapping="Wrap"/>
+                                </CheckBox>
+                                <Button x:Name="BatchButton" Classes="accent" Content="폴더 일괄 처리..." Click="OnBatchClick" HorizontalAlignment="Stretch"
+                                        ToolTip.Tip="처리할 폴더를 고른 다음 결과를 저장할 폴더를 고릅니다."/>
+                                <StackPanel Spacing="8" IsVisible="{Binding #CancelBatchButton.IsEnabled}">
+                                    <ProgressBar x:Name="BatchProgressBar" Minimum="0" Maximum="1" Value="0"/>
+                                    <Grid ColumnDefinitions="*,Auto">
+                                        <TextBlock x:Name="BatchProgressText" Classes="hint" VerticalAlignment="Center"/>
+                                        <Button x:Name="CancelBatchButton" Grid.Column="1" Content="취소" Click="OnCancelBatchClick" IsEnabled="False"/>
+                                    </Grid>
+                                </StackPanel>
+                            </StackPanel>
+                        </Border>
+                    </TabItem>
+                </TabControl>
+
+                <Expander Header="자르는 방식 · 파일 이름" HorizontalAlignment="Stretch">
+                    <StackPanel Spacing="10">
+                        <TextBlock Classes="hint" Text="대부분은 그대로 두면 됩니다. 두 탭에 함께 적용됩니다."/>
+                        <StackPanel Spacing="4">
+                            <TextBlock Text="파일 이름"/>
+                            <ComboBox x:Name="NamingComboBox" SelectedIndex="0" HorizontalAlignment="Stretch">
+                                <ComboBoxItem Content="폴더 구조 유지 (0103/images_air/fx)"/>
+                                <ComboBoxItem Content="폴더를 _로 연결 (0103_images_air_fx)"/>
+                                <ComboBoxItem Content="마지막 이름만 (fx)"/>
+                            </ComboBox>
+                        </StackPanel>
+                        <CheckBox x:Name="OverlapCheckBox" IsChecked="True"
+                                  ToolTip.Tip="리전 사각형끼리 겹칠 때만 동작합니다. 겹침이 없는 아틀라스(대부분의 노트)는 원본 그대로 잘라냅니다.">
+                            <TextBlock Text="겹친 리전에 끼어든 옆 파츠 제거" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <CheckBox x:Name="RestoreOrigCheckBox"
+                                  ToolTip.Tip="패킹할 때 잘려 나간 투명 여백을 되살려 원본 이미지 크기로 저장합니다. Spine에서 다시 패킹할 때 유용합니다.">
+                            <TextBlock Text="잘린 여백 복원 (orig/offset)" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <CheckBox x:Name="CutoutCheckBox"
+                                  ToolTip.Tip="모서리 색과 비슷한 픽셀을 지웁니다. 아틀라스와 PNG가 서로 안 맞을 때만 쓰세요. 정상 아틀라스에서는 파츠 일부가 지워질 수 있습니다.">
+                            <TextBlock Text="색으로 가장자리 누끼 (구버전, 아틀라스와 PNG가 안 맞을 때만)" TextWrapping="Wrap"/>
+                        </CheckBox>
+                        <StackPanel Spacing="8" Margin="28,0,0,0" IsVisible="{Binding #CutoutCheckBox.IsChecked}">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <TextBlock Text="허용 오차" VerticalAlignment="Center"/>
+                                <NumericUpDown x:Name="CutoutToleranceBox" Grid.Column="1" Value="100" Minimum="0" Maximum="255" Increment="5"
+                                               FormatString="0" Width="130"/>
+                            </Grid>
+                            <CheckBox x:Name="IslandCheckBox">
+                                <TextBlock Text="안쪽의 작은 다른 색 덩어리 제거 (동공·하이라이트도 지워질 수 있음)" TextWrapping="Wrap"/>
+                            </CheckBox>
+                        </StackPanel>
+                    </StackPanel>
+                </Expander>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 가운데: 원본 그림과 일괄 처리 로그 -->
+        <TabControl x:Name="LeftTabs" Grid.Column="1" Padding="0">
+            <TabItem Header="미리보기">
+                <Panel Margin="0,10,0,0">
+                    <Border CornerRadius="10" ClipToBounds="True" Background="{StaticResource CheckerBrush}"
+                            IsVisible="{Binding #PreviewImage.Source, Converter={x:Static ObjectConverters.IsNotNull}}">
                         <ScrollViewer>
                             <Image x:Name="PreviewImage" Stretch="Uniform"/>
                         </ScrollViewer>
                     </Border>
-                </TabItem>
-                <TabItem x:Name="LogTab" Header="일괄 처리 로그" FontSize="15">
-                    <TextBox x:Name="LogBox" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
-                             FontFamily="Consolas, D2Coding, monospace" FontSize="12"/>
-                </TabItem>
-            </TabControl>
+                    <Border Classes="sunken" IsVisible="{Binding #PreviewImage.Source, Converter={x:Static ObjectConverters.IsNull}}">
+                        <StackPanel Classes="empty">
+                            <TextBlock Classes="section" Text="여기에 .atlas나 PNG를 끌어다 놓으세요"/>
+                            <TextBlock Classes="hint" Text="아틀라스를 놓으면 PNG까지 찾아 열고, 폴더를 놓으면 폴더 통째로 처리합니다."/>
+                            <StackPanel Orientation="Horizontal" Spacing="8" HorizontalAlignment="Center" Margin="0,8,0,0">
+                                <Button Classes="accent" Content="아틀라스 열기" Click="OnAtlasOpenClick"/>
+                                <Button Content="PNG 열기" Click="OnOpenClick"/>
+                            </StackPanel>
+                        </StackPanel>
+                    </Border>
+                </Panel>
+            </TabItem>
+            <TabItem x:Name="LogTab" Header="일괄 처리 로그">
+                <TextBox x:Name="LogBox" Margin="0,10,0,0" IsReadOnly="True" AcceptsReturn="True" TextWrapping="Wrap"
+                         PlaceholderText="폴더 통째로 처리하면 진행 내용이 여기에 적힙니다."
+                         FontFamily="Consolas, D2Coding, monospace" FontSize="12"/>
+            </TabItem>
+        </TabControl>
 
-            <Border Grid.Column="1" BorderBrush="Gray" BorderThickness="1" Margin="10,0,0,0">
-                <Grid RowDefinitions="Auto,*">
-                    <StackPanel Grid.Row="0" Orientation="Horizontal" Spacing="6" Margin="6">
-                        <Button x:Name="SelectAllButton" Content="전체 선택" Click="OnSelectAllClick"/>
-                        <Button x:Name="DeselectAllButton" Content="전체 해제" Click="OnDeselectAllClick"/>
-                        <TextBlock x:Name="SelectionCountText" VerticalAlignment="Center" Foreground="Gray"/>
+        <!-- 오른쪽: 나눈 결과 -->
+        <Border Grid.Column="2" Classes="card" Padding="8">
+            <Grid RowDefinitions="Auto,*">
+                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" Margin="4,2,4,8">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <TextBlock Classes="section" Text="파츠"/>
+                        <TextBlock x:Name="SelectionCountText" Classes="hint" VerticalAlignment="Center"/>
                     </StackPanel>
-                    <ListBox x:Name="PartsList" Grid.Row="1">
-                        <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="local:PartItem">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <CheckBox IsChecked="{Binding Include, Mode=TwoWay}" VerticalAlignment="Center"/>
-                                    <Border Width="52" Height="52" Background="{StaticResource CheckerBrush}" VerticalAlignment="Center">
-                                        <Image Source="{Binding Thumbnail}" Width="48" Height="48" Stretch="Uniform"/>
-                                    </Border>
-                                    <StackPanel VerticalAlignment="Center" Spacing="2">
-                                        <TextBox Text="{Binding Name, Mode=TwoWay}" Width="210"/>
-                                        <TextBlock Text="{Binding SizeText}" FontSize="10" Foreground="Gray"
-                                                   TextWrapping="Wrap" MaxWidth="210"/>
-                                    </StackPanel>
-                                </StackPanel>
-                            </DataTemplate>
-                        </ListBox.ItemTemplate>
-                    </ListBox>
+                    <Button x:Name="SelectAllButton" Grid.Column="1" Content="전체 선택" Click="OnSelectAllClick" FontSize="12"/>
+                    <Button x:Name="DeselectAllButton" Grid.Column="2" Content="전체 해제" Click="OnDeselectAllClick" FontSize="12"/>
                 </Grid>
-            </Border>
-        </Grid>
+                <ListBox x:Name="PartsList" Grid.Row="1" Background="Transparent">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate x:DataType="local:PartItem">
+                            <Grid ColumnDefinitions="Auto,Auto,*" ColumnSpacing="8">
+                                <CheckBox IsChecked="{Binding Include, Mode=TwoWay}" MinWidth="0" VerticalAlignment="Center"/>
+                                <Border Grid.Column="1" Width="52" Height="52" CornerRadius="6" ClipToBounds="True"
+                                        Background="{StaticResource CheckerBrush}" VerticalAlignment="Center">
+                                    <Image Source="{Binding Thumbnail}" Width="48" Height="48" Stretch="Uniform"/>
+                                </Border>
+                                <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="2">
+                                    <TextBox Text="{Binding Name, Mode=TwoWay}" ToolTip.Tip="저장할 이름을 여기서 바꿀 수 있습니다."/>
+                                    <TextBlock Classes="hint" Text="{Binding SizeText}" FontSize="11"/>
+                                </StackPanel>
+                            </Grid>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+                <StackPanel x:Name="PartsGuide" Grid.Row="1" Classes="empty">
+                    <TextBlock Classes="section" Text="아직 나눈 파츠가 없습니다"/>
+                    <TextBlock x:Name="PartsGuideText" Classes="hint"/>
+                </StackPanel>
+            </Grid>
+        </Border>
 
-        <Grid Grid.Row="2" ColumnDefinitions="Auto,*" Margin="0,10,0,0">
-            <Button x:Name="ExportButton" Grid.Column="0" Content="선택한 파츠 내보내기" Click="OnExportClick"
-                    IsEnabled="False" VerticalAlignment="Top"/>
-            <SelectableTextBlock x:Name="StatusText" Grid.Column="1" Margin="10,0,0,0"
-                                 VerticalAlignment="Center" TextWrapping="Wrap"/>
-        </Grid>
+        <Border Grid.Row="1" Grid.ColumnSpan="3" Classes="card" Padding="12,8">
+            <SelectableTextBlock x:Name="StatusText" TextWrapping="Wrap" Text="파일을 열어 시작하세요."/>
+        </Border>
     </Grid>
 </Window>

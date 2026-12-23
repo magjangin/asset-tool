@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
@@ -31,7 +32,10 @@ namespace asset_tool
         {
             InitializeComponent();
             PartsList.ItemsSource = Parts;
-            UpdateSelectionCount();
+            UpdateActionButtons();
+            DragDrop.SetAllowDrop(this, true);
+            AddHandler(DragDrop.DragOverEvent, OnDragOver);
+            AddHandler(DragDrop.DropEvent, OnDrop);
             Closing += (_, _) => _batchCts?.Cancel();
         }
 
@@ -50,7 +54,20 @@ namespace asset_tool
         private void UpdateActionButtons()
         {
             SplitButton.IsEnabled = !_busy && _sourceImage != null;
-            AtlasSplitButton.IsEnabled = !_busy && _sourceImage != null && _atlasPages is { Count: > 0 };
+            bool atlasReady = _sourceImage != null && _atlasPages is { Count: > 0 };
+            AtlasSplitButton.IsEnabled = !_busy && atlasReady;
+
+            // 지금 누를 차례인 버튼 하나만 강조한다: 열기 → 분리 → 내보내기.
+            bool split = Parts.Count > 0;
+            AtlasOpenButton.Classes.Set("accent", _sourceImage is null);
+            AtlasSplitButton.Classes.Set("accent", atlasReady && !split);
+            SplitButton.Classes.Set("accent", _sourceImage != null && !atlasReady && !split);
+            ExportButton.Classes.Set("accent", split);
+            PartsGuideText.Text = _sourceImage is null
+                ? "먼저 왼쪽 1번에서 파일을 여세요."
+                : atlasReady
+                    ? "왼쪽 2번의 '아틀라스로 분리'를 누르세요."
+                    : "왼쪽 2번의 '자동 감지로 분리'를 누르거나 아틀라스를 여세요.";
             UpdateSelectionCount();
         }
 
@@ -70,6 +87,8 @@ namespace asset_tool
             int selected = Parts.Count(p => p.Include);
             SelectionCountText.Text = Parts.Count == 0 ? "" : $"{selected} / {Parts.Count} 선택됨";
             ExportButton.IsEnabled = !_busy && selected > 0;
+            SelectAllButton.IsEnabled = DeselectAllButton.IsEnabled = Parts.Count > 0;
+            PartsGuide.IsVisible = Parts.Count == 0;
         }
 
         private void OnPartPropertyChanged(object? sender, PropertyChangedEventArgs args)
@@ -211,6 +230,47 @@ namespace asset_tool
             }
         }
 
+        private static string? DroppedPath(DragEventArgs e) =>
+            e.DataTransfer.TryGetFiles()?.Select(f => f.TryGetLocalPath()).FirstOrDefault(IsSupportedDrop);
+
+        private static bool IsSupportedDrop(string? path) =>
+            path != null && (Directory.Exists(path) || IsAtlas(path) || IsPng(path));
+
+        private static bool IsPng(string path) => path.EndsWith(".png", StringComparison.OrdinalIgnoreCase);
+
+        private static bool IsAtlas(string path) =>
+            path.EndsWith(".atlas", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".atlas.txt", StringComparison.OrdinalIgnoreCase);
+
+        private void OnDragOver(object? sender, DragEventArgs e) =>
+            e.DragEffects = _busy || DroppedPath(e) is null ? DragDropEffects.None : DragDropEffects.Copy;
+
+        private async void OnDrop(object? sender, DragEventArgs e)
+        {
+            if (_busy || DroppedPath(e) is not { } path) return;
+            try
+            {
+                if (Directory.Exists(path))
+                {
+                    ModeTabs.SelectedItem = BatchTab;
+                    await RunBatchAsync(path);
+                    return;
+                }
+
+                ModeTabs.SelectedIndex = 0;
+                if (IsAtlas(path))
+                {
+                    await OpenAtlasAsync(path);
+                    return;
+                }
+                await LoadSourceAsync(await File.ReadAllBytesAsync(path), Path.GetFileName(path));
+                StatusText.Text = string.Empty;
+            }
+            catch (Exception ex)
+            {
+                ShowError("파일을 열지 못했습니다", ex);
+            }
+        }
+
         private static AtlasPage? FindPage(List<AtlasPage> pages, string? pngFileName) =>
             pngFileName is null
                 ? null
@@ -240,9 +300,21 @@ namespace asset_tool
                     return;
                 }
 
+                await OpenAtlasAsync(localPath);
+            }
+            catch (Exception ex)
+            {
+                ShowError("아틀라스를 읽지 못했습니다", ex);
+            }
+        }
+
+        private async Task OpenAtlasAsync(string localPath)
+        {
+            try
+            {
                 var pages = AtlasParser.Parse(localPath);
                 _atlasPages = pages;
-                AtlasPathText.Text = file.Name;
+                AtlasPathText.Text = Path.GetFileName(localPath);
 
                 int regionCount = pages.Sum(p => p.Regions.Count);
                 var message = new StringBuilder($"아틀라스 로드됨: 페이지 {pages.Count}개, 리전 {regionCount}개");
@@ -466,11 +538,23 @@ namespace asset_tool
                     return;
                 }
 
+                await RunBatchAsync(inputPath);
+            }
+            catch (Exception ex)
+            {
+                ShowError("일괄 처리 중 오류", ex);
+            }
+        }
+
+        private async Task RunBatchAsync(string inputPath)
+        {
+            try
+            {
                 var outputs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
                 {
                     Title = "결과를 저장할 폴더 선택 (입력 폴더와 다른 곳)",
                     AllowMultiple = false,
-                    SuggestedStartLocation = inputs[0]
+                    SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(inputPath)
                 });
                 if (outputs.Count == 0) return;
 
