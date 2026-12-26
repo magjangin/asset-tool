@@ -172,7 +172,33 @@ public static class AssetTools
 public static class BundleTools
 {
     private const string CliEnvVar = "ASSETSTUDIO_CLI";
-    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(30);
+    // 폴더째 추출하면 30분을 넘길 수 있어 전체 시간으로 끊지 않는다. CPU를 전혀 쓰지 않는 상태가 이만큼 이어질 때만 끝낸다.
+    private static readonly TimeSpan StallLimit = TimeSpan.FromMinutes(10);
+    private static readonly TimeSpan StallPoll = TimeSpan.FromSeconds(5);
+
+    /// <summary>프로세스가 <paramref name="stallLimit"/> 동안 CPU를 쓰지 않으면 <paramref name="stallCts"/>를 취소한다.</summary>
+    internal static async Task CancelWhenStalledAsync(
+        System.Diagnostics.Process process, TimeSpan stallLimit, TimeSpan poll, CancellationTokenSource stallCts)
+    {
+        try
+        {
+            var lastCpu = TimeSpan.Zero;
+            var idle = TimeSpan.Zero; // 시계 대신 확인 횟수로 세어 PC 절전 시간을 멈춤으로 오해하지 않는다.
+            while (idle < stallLimit)
+            {
+                await Task.Delay(poll, stallCts.Token);
+                var cpu = process.TotalProcessorTime;
+                idle = cpu == lastCpu ? idle + poll : TimeSpan.Zero;
+                lastCpu = cpu;
+            }
+            stallCts.Cancel();
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or InvalidOperationException
+                                       or System.ComponentModel.Win32Exception)
+        {
+            // 작업이 끝났거나 취소됨
+        }
+    }
 
     [McpServerTool(Name = "extract_unity_bundles", Destructive = false, Idempotent = true)]
     [Description("Extract assets (default: Texture2D PNGs and TextAssets such as .atlas/.skel) from Unity asset bundle " +
@@ -217,9 +243,9 @@ public static class BundleTools
                 ?? throw new InvalidOperationException("AssetStudioModCLI.exe를 실행하지 못했습니다.");
             var stdout = proc.StandardOutput.ReadToEndAsync(CancellationToken.None);
             var stderr = proc.StandardError.ReadToEndAsync(CancellationToken.None);
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(ProcessTimeout);
-            try { await proc.WaitForExitAsync(timeoutCts.Token); }
+            using var stallCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var stallWatch = CancelWhenStalledAsync(proc, StallLimit, StallPoll, stallCts);
+            try { await proc.WaitForExitAsync(stallCts.Token); }
             catch (OperationCanceledException)
             {
                 try
@@ -230,9 +256,11 @@ public static class BundleTools
                 }
                 catch { }
                 if (!cancellationToken.IsCancellationRequested)
-                    return new { ok = false, error = $"AssetStudioModCLI.exe 실행 시간이 초과되어 종료했습니다 ({ProcessTimeout.TotalMinutes:0}분)." };
+                    return new { ok = false, error = $"AssetStudioModCLI.exe가 {StallLimit.TotalMinutes:0}분 동안 멈춰 있어 종료했습니다." };
                 throw;
             }
+            stallCts.Cancel();
+            await stallWatch;
 
             var outText = await stdout;
             var errText = await stderr;
