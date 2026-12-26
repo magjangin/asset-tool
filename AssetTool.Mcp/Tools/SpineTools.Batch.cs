@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
 
@@ -232,7 +233,7 @@ public static partial class SpineTools
 
         var result = new Dictionary<string, SpineFrame>();
         // "0108_air" and "0108_road" -> "0108_*"; "0916_air__origin" -> "0916_*__origin"
-        foreach (var pair in names.GroupBy(n => Regex.Replace(n, "_(air|road)", "_*", RegexOptions.None)))
+        foreach (var pair in names.GroupBy(n => Regex.Replace(n, "_(air|road)", "_*", RegexOptions.CultureInvariant)))
         {
             var members = pair.ToDictionary(n => n, Candidates);
             if (members.Values.Any(c => c.Frames.Count == 0)) continue;
@@ -330,8 +331,8 @@ public static partial class SpineTools
 
     private static int? TrailingNumber(string name)
     {
-        var m = Regex.Match(name, @"(\d+)$");
-        return m.Success ? int.Parse(m.Groups[1].Value) : null;
+        var m = Regex.Match(name, @"(\d+)$", RegexOptions.CultureInvariant);
+        return m.Success ? int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) : null;
     }
 
     // "all" -> null (no filter); "1-10,12" -> {1..10, 12}
@@ -342,9 +343,9 @@ public static partial class SpineTools
         var set = new HashSet<int>();
         foreach (var part in spec.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
-            var m = Regex.Match(part, @"^(\d+)(?:-(\d+))?$");
+            var m = Regex.Match(part, @"^(\d+)(?:-(\d+))?$", RegexOptions.CultureInvariant);
             if (!m.Success) { error = $"scenes 형식이 올바르지 않습니다: '{part}'. 예: 1-10,12"; return null; }
-            int a = int.Parse(m.Groups[1].Value), b = m.Groups[2].Success ? int.Parse(m.Groups[2].Value) : a;
+            int a = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), b = m.Groups[2].Success ? int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture) : a;
             for (int n = Math.Min(a, b); n <= Math.Max(a, b); n++) set.Add(n);
         }
         return set;

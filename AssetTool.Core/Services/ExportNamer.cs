@@ -59,7 +59,8 @@ namespace asset_tool
             // Trailing dots are dropped by Windows anyway; trimming them also turns
             // "." / ".." into nothing, so a name can never climb out of the folder.
             var cleaned = string.Join("_", segment.Split(InvalidChars)).Trim().TrimEnd('.', ' ');
-            if (ReservedNames.Contains(cleaned)) return "_" + cleaned;
+            var baseName = cleaned.Split('.', 2)[0].TrimEnd(' ');
+            if (ReservedNames.Contains(baseName)) return "_" + cleaned;
             return cleaned;
         }
     }

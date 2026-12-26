@@ -13,3 +13,5 @@ obj/
 
 # Spine launcher unpacks its libraries here
 .temp/
+*.tmp
+*.part

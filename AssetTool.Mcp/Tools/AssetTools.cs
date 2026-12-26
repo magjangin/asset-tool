@@ -214,10 +214,19 @@ public static class BundleTools
 
             using var proc = System.Diagnostics.Process.Start(psi)
                 ?? throw new InvalidOperationException("AssetStudioModCLI.exe를 실행하지 못했습니다.");
-            var stdout = proc.StandardOutput.ReadToEndAsync(cancellationToken);
-            var stderr = proc.StandardError.ReadToEndAsync(cancellationToken);
+            var stdout = proc.StandardOutput.ReadToEndAsync(CancellationToken.None);
+            var stderr = proc.StandardError.ReadToEndAsync(CancellationToken.None);
             try { await proc.WaitForExitAsync(cancellationToken); }
-            catch (OperationCanceledException) { try { proc.Kill(true); } catch { } throw; }
+            catch (OperationCanceledException)
+            {
+                try
+                {
+                    proc.Kill(true);
+                    await proc.WaitForExitAsync(CancellationToken.None);
+                }
+                catch { }
+                throw;
+            }
 
             var outText = await stdout;
             var errText = await stderr;
@@ -304,7 +313,8 @@ public static class BundleTools
 
             // "gamescene_01_assets_all_<32 hex>.bundle" -> "gamescene_01"
             var label = System.Text.RegularExpressions.Regex.Replace(
-                Path.GetFileNameWithoutExtension(bundle), "_assets_all_[0-9a-fA-F]{32}$", "");
+                Path.GetFileNameWithoutExtension(bundle), "_assets_all_[0-9a-fA-F]{32}$", "",
+                System.Text.RegularExpressions.RegexOptions.CultureInvariant);
             var unique = label;
             for (int n = 2; !usedLabels.Add(unique); n++) unique = $"{label}_{n}";
 

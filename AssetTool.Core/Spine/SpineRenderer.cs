@@ -77,7 +77,7 @@ namespace asset_tool
 
             // Scene skeletons such as 0105_air have no atlas of their own: their regions
             // ("0105/images/body") live in a shared atlas, <bundle>\파츠\s01_atlas\0105\...
-            var prefix = Regex.Match(stem, @"^\d+").Value;
+            var prefix = Regex.Match(stem, @"^\d+", RegexOptions.CultureInvariant).Value;
             if (prefix.Length > 0 && Directory.GetParent(dir) is { } parent && Directory.Exists(Path.Combine(parent.FullName, "파츠")))
                 // Prefer the shared "...atlas" folder: a per-skeleton folder such as 0108_air_double also
                 // contains a "0108" subfolder but holds only that variant's parts.
@@ -234,7 +234,7 @@ namespace asset_tool
                 if (extraSkins.Count == 0) { Add(baseName, root); continue; }
 
                 foreach (var skin in extraSkins)
-                    Add(baseName + "__" + Regex.Replace(skin, @"[^A-Za-z0-9_]", "_"), MergeSkin(root, skin));
+                    Add(baseName + "__" + Regex.Replace(skin, @"[^A-Za-z0-9_]", "_", RegexOptions.CultureInvariant), MergeSkin(root, skin));
                 if (DefaultHasEverySkinSlot(root, extraSkins))
                     Add(baseName, DefaultSkinOnly(root));
             }
@@ -396,8 +396,8 @@ namespace asset_tool
                 var stem = Path.GetFileNameWithoutExtension(f);
                 var skeleton = skeletons.FirstOrDefault(s => stem.StartsWith(s + "-", StringComparison.Ordinal));
                 if (skeleton is null) continue;
-                var m = Regex.Match(stem[(skeleton.Length + 1)..], @"^(.*)_(\d+)$");
-                if (m.Success) frames.Add(new SpineFrame { Skeleton = skeleton, Animation = m.Groups[1].Value, Index = int.Parse(m.Groups[2].Value), Path = f });
+                var m = Regex.Match(stem[(skeleton.Length + 1)..], @"^(.*)_(\d+)$", RegexOptions.CultureInvariant);
+                if (m.Success) frames.Add(new SpineFrame { Skeleton = skeleton, Animation = m.Groups[1].Value, Index = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), Path = f });
             }
             return frames;
         }
@@ -421,9 +421,9 @@ namespace asset_tool
             {
                 var stem = Path.GetFileNameWithoutExtension(f);
                 if (!stem.StartsWith(prefix, StringComparison.Ordinal)) continue;
-                var m = Regex.Match(stem[prefix.Length..], @"^(.*)_(\d+)$");
+                var m = Regex.Match(stem[prefix.Length..], @"^(.*)_(\d+)$", RegexOptions.CultureInvariant);
                 if (!m.Success) continue;
-                frames.Add(new SpineFrame { Animation = m.Groups[1].Value, Index = int.Parse(m.Groups[2].Value), Path = f });
+                frames.Add(new SpineFrame { Animation = m.Groups[1].Value, Index = int.Parse(m.Groups[2].Value, CultureInfo.InvariantCulture), Path = f });
             }
             if (frames.Count == 0)
                 throw new InvalidOperationException("내보낸 프레임이 없습니다. 스켈레톤에 애니메이션이 있는지 확인하세요.");
@@ -445,8 +445,8 @@ namespace asset_tool
             var frames = new List<SpineFrame>();
             foreach (var f in Directory.EnumerateFiles(outDir, prefix + "_*.png"))
             {
-                var m = Regex.Match(Path.GetFileNameWithoutExtension(f), @"_(\d+)$");
-                if (m.Success) frames.Add(new SpineFrame { Animation = animation, Index = int.Parse(m.Groups[1].Value), Path = f });
+                var m = Regex.Match(Path.GetFileNameWithoutExtension(f), @"_(\d+)$", RegexOptions.CultureInvariant);
+                if (m.Success) frames.Add(new SpineFrame { Animation = animation, Index = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture), Path = f });
             }
             if (frames.Count == 0)
                 throw new InvalidOperationException($"애니메이션 '{animation}' 프레임이 없습니다. 이름이 맞는지 확인하세요.");
