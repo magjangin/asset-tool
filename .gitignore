@@ -15,3 +15,11 @@ obj/
 .temp/
 *.tmp
 *.part
+
+# Local secrets & publish output
+.env*
+*.env
+*.pfx
+*.pem
+*.key
+publish/

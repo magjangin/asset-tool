@@ -499,6 +499,8 @@ namespace asset_tool
             }
         }
 
+        private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(30);
+
         private static (int ExitCode, List<string> Lines) Run(string cli, IEnumerable<string> args, string workDir, CancellationToken ct)
         {
             // The launcher unpacks its own libraries into <cwd>\.temp, so run it inside the work folder.
@@ -522,10 +524,25 @@ namespace asset_tool
             proc.BeginOutputReadLine();
             proc.BeginErrorReadLine();
 
-            using (ct.Register(() => { try { proc.Kill(true); } catch { } }))
-                proc.WaitForExit();
-            proc.WaitForExit(); // flush the async readers
-            ct.ThrowIfCancellationRequested();
+            bool timedOut = false;
+            using (var reg = ct.Register(() => { try { proc.Kill(true); } catch { } }))
+            {
+                if (!proc.WaitForExit((int)ProcessTimeout.TotalMilliseconds))
+                {
+                    timedOut = true;
+                    try { proc.Kill(true); } catch { }
+                    try { proc.WaitForExit(5000); } catch { }
+                }
+            }
+            if (ct.IsCancellationRequested)
+            {
+                try { proc.WaitForExit(5000); } catch { }
+                ct.ThrowIfCancellationRequested();
+            }
+            if (timedOut)
+                throw new TimeoutException($"Spine CLI 실행 시간이 초과되었습니다 ({ProcessTimeout.TotalMinutes:0}분).");
+
+            try { proc.WaitForExit(5000); } catch { } // flush the async readers without hanging indefinitely
             lock (lines) return (proc.ExitCode, lines.ToList());
         }
     }

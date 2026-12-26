@@ -52,14 +52,14 @@ public static partial class SpineTools
                 default: return new { ok = false, error = "pick은 time 또는 largest여야 합니다." };
             }
             Regex candidatePattern;
-            try { candidatePattern = new Regex(candidateAnimations, RegexOptions.CultureInvariant); }
+            try { candidatePattern = new Regex(candidateAnimations, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2)); }
             catch (ArgumentException ex) { return new { ok = false, error = $"candidateAnimations 정규식 오류: {ex.Message}" }; }
             if (!Directory.Exists(rootDir))
                 return new { ok = false, error = $"폴더가 없습니다: {rootDir}" };
             if (time < 0 || fps <= 0 || importScale <= 0 || padding < 0)
                 return new { ok = false, error = "time, fps, importScale, padding 값이 올바르지 않습니다." };
             Regex pattern;
-            try { pattern = new Regex(skeletonPattern, RegexOptions.CultureInvariant); }
+            try { pattern = new Regex(skeletonPattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2)); }
             catch (ArgumentException ex) { return new { ok = false, error = $"skeletonPattern 정규식 오류: {ex.Message}" }; }
             var wanted = ParseSceneNumbers(scenes, out var scenesError);
             if (scenesError is not null) return new { ok = false, error = scenesError };
@@ -154,7 +154,7 @@ public static partial class SpineTools
                                 {
                                     if (!picked.TryGetValue(name, out var best)) { missingAnimation.Add(name); continue; }
                                     source = best.Path;
-                                    chosen.Add($"{name} = {best.Animation}@{best.Index / sampleFps:0.00}");
+                                    chosen.Add(string.Create(CultureInfo.InvariantCulture, $"{name} = {best.Animation}@{best.Index / sampleFps:0.00}"));
                                 }
                                 else
                                 {

@@ -33,8 +33,9 @@ public static class RepackTools
                 return new { ok = false, error = "출력 폴더가 파츠 폴더 안이거나 같습니다. 다른 폴더를 지정해 주세요." };
 
             var name = string.IsNullOrWhiteSpace(atlasName) ? new DirectoryInfo(parts).Name : atlasName.Trim();
-            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
-                return new { ok = false, error = $"atlasName에 쓸 수 없는 문자가 있습니다: {name}" };
+            var normalizedName = name.TrimEnd('.', ' ');
+            if (normalizedName.Length == 0 || normalizedName != name || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0 || ExportNamer.IsReservedName(name))
+                return new { ok = false, error = $"atlasName에 쓸 수 없는 이름이거나 문자가 있습니다: {name}" };
 
             var files = Directory.EnumerateFiles(parts, "*.png", SearchOption.AllDirectories)
                                  .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();

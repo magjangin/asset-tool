@@ -61,7 +61,8 @@ namespace asset_tool
             var ext = Path.GetExtension(primary);
             var pattern = new System.Text.RegularExpressions.Regex(
                 "^" + System.Text.RegularExpressions.Regex.Escape(stem) + @"_#\d+" + System.Text.RegularExpressions.Regex.Escape(ext) + "$",
-                System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+                System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant,
+                TimeSpan.FromSeconds(2));
 
             var files = new List<string> { primary };
             try

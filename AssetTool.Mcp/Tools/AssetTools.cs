@@ -172,6 +172,7 @@ public static class AssetTools
 public static class BundleTools
 {
     private const string CliEnvVar = "ASSETSTUDIO_CLI";
+    private static readonly TimeSpan ProcessTimeout = TimeSpan.FromMinutes(30);
 
     [McpServerTool(Name = "extract_unity_bundles", Destructive = false, Idempotent = true)]
     [Description("Extract assets (default: Texture2D PNGs and TextAssets such as .atlas/.skel) from Unity asset bundle " +
@@ -216,15 +217,20 @@ public static class BundleTools
                 ?? throw new InvalidOperationException("AssetStudioModCLI.exe를 실행하지 못했습니다.");
             var stdout = proc.StandardOutput.ReadToEndAsync(CancellationToken.None);
             var stderr = proc.StandardError.ReadToEndAsync(CancellationToken.None);
-            try { await proc.WaitForExitAsync(cancellationToken); }
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(ProcessTimeout);
+            try { await proc.WaitForExitAsync(timeoutCts.Token); }
             catch (OperationCanceledException)
             {
                 try
                 {
                     proc.Kill(true);
-                    await proc.WaitForExitAsync(CancellationToken.None);
+                    using var killWait = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+                    await proc.WaitForExitAsync(killWait.Token);
                 }
                 catch { }
+                if (!cancellationToken.IsCancellationRequested)
+                    return new { ok = false, error = $"AssetStudioModCLI.exe 실행 시간이 초과되어 종료했습니다 ({ProcessTimeout.TotalMinutes:0}분)." };
                 throw;
             }
 

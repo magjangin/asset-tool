@@ -2,7 +2,7 @@
 
 > Spine Part Splitter(Avalonia UI, `.NET net10.0` SDK 스타일) 앱/도구 — 게임 모드가 아님.
 > Unity 게임에서 뽑은 Spine 텍스처 PNG를 `.atlas` 기준으로 파츠별 PNG로 분리하고 폴더 일괄 처리 및 아틀라스를 재패킹하며, 핵심 로직(`AssetTool.Core`)과 MCP 서버(`AssetTool.Mcp`)가 분리되어 있다.
-> 작성일 2026-11-15(최근 파일 수정일 2026-11-05, git 원격 `H:\local-repos\asset`), 작성 시점 기준 인게임 재검증은 미실시 상태이다.
+> 작성일 2026-11-15(최근 파일 수정일 2026-11-05, git 원격 `origin`: `https://github.com/magjangin/asset-tool.git`, `local`: `H:\local-repos\asset tool.git`), 작성 시점 기준 인게임 재검증은 미실시 상태이다.
 
 ## 핵심 불변 규칙 (Always-On Invariants)
 

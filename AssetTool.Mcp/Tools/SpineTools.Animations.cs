@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using ModelContextProtocol.Server;
 
 namespace asset_tool.Mcp;
@@ -139,8 +140,8 @@ public static partial class SpineTools
             // Preview row: at most 10 frames spread over the animation.
             int shown = Math.Min(10, list.Count);
             var cells = Enumerable.Range(0, shown).Select(k => shown == 1 ? 0 : (int)Math.Round(k * (list.Count - 1.0) / (shown - 1)))
-                                  .Distinct().Select(i => new SheetCell($"{i / fps:0.00}s #{i}", framePaths[i])).ToList();
-            previewRows.Add((group.Key, $"{list.Count} frames {list.Count / fps:0.##}s {w}x{h}", cells));
+                                  .Distinct().Select(i => new SheetCell(string.Create(CultureInfo.InvariantCulture, $"{i / fps:0.00}s #{i}"), framePaths[i])).ToList();
+            previewRows.Add((group.Key, string.Create(CultureInfo.InvariantCulture, $"{list.Count} frames {list.Count / fps:0.##}s {w}x{h}"), cells));
             summary.Add(new
             {
                 animation = group.Key,

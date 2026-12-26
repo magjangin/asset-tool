@@ -24,6 +24,7 @@ namespace asset_tool
         private List<AtlasPage>? _atlasPages;
         private CancellationTokenSource? _batchCts;
         private bool _busy;
+        private bool _closed;
         private readonly StringBuilder _log = new();
 
         public ObservableCollection<PartItem> Parts { get; } = new();
@@ -37,6 +38,15 @@ namespace asset_tool
             AddHandler(DragDrop.DragOverEvent, OnDragOver);
             AddHandler(DragDrop.DropEvent, OnDrop);
             Closing += (_, _) => CancelBatch();
+            Closed += (_, _) =>
+            {
+                _closed = true;
+                CancelBatch();
+                ClearParts();
+                var oldPreview = PreviewImage.Source as IDisposable;
+                PreviewImage.Source = null;
+                oldPreview?.Dispose();
+            };
         }
 
         // ---------------------------------------------------------------- state
@@ -97,7 +107,11 @@ namespace asset_tool
                 UpdateSelectionCount();
         }
 
-        private void ShowError(string what, Exception ex) => StatusText.Text = $"{what}: {ex.Message}";
+        private void ShowError(string what, Exception ex)
+        {
+            if (_closed) return;
+            StatusText.Text = $"{what}: {ex.Message}";
+        }
 
         private ExtractOptions BuildExtractOptions() => new()
         {
@@ -199,7 +213,7 @@ namespace asset_tool
                 }
 
                 await LoadSourceAsync(bytes, files[0].Name);
-                StatusText.Text = string.Empty;
+                if (!_closed) StatusText.Text = string.Empty;
             }
             catch (Exception ex)
             {
@@ -213,6 +227,7 @@ namespace asset_tool
             try
             {
                 var image = await Task.Run(() => RgbaImage.Decode(bytes));
+                if (_closed) return;
 
                 var oldPreview = PreviewImage.Source as IDisposable;
                 using (var ms = new MemoryStream(bytes))
@@ -229,7 +244,7 @@ namespace asset_tool
             }
             finally
             {
-                SetBusy(false);
+                if (!_closed) SetBusy(false);
             }
         }
 
@@ -266,7 +281,7 @@ namespace asset_tool
                     return;
                 }
                 await LoadSourceAsync(await File.ReadAllBytesAsync(path), Path.GetFileName(path));
-                StatusText.Text = string.Empty;
+                if (!_closed) StatusText.Text = string.Empty;
             }
             catch (Exception ex)
             {
@@ -335,7 +350,9 @@ namespace asset_tool
                     var pngPath = PagePngLocator.FindNear(localPath, pages[0].ImageFile);
                     if (pngPath != null)
                     {
-                        await LoadSourceAsync(await File.ReadAllBytesAsync(pngPath), Path.GetFileName(pngPath));
+                        var bytes = await File.ReadAllBytesAsync(pngPath);
+                        if (_closed) return;
+                        await LoadSourceAsync(bytes, Path.GetFileName(pngPath));
                         message.Append($" · 페이지 PNG를 자동으로 열었습니다: {pngPath}");
                     }
                     else
@@ -344,6 +361,7 @@ namespace asset_tool
                     }
                 }
 
+                if (_closed) return;
                 StatusText.Text = message.ToString();
             }
             catch (Exception ex)
@@ -351,7 +369,7 @@ namespace asset_tool
                 ShowError("아틀라스를 읽지 못했습니다", ex);
             }
 
-            UpdateActionButtons();
+            if (!_closed) UpdateActionButtons();
         }
 
         private async void OnSplitClick(object? sender, RoutedEventArgs e)
@@ -363,9 +381,27 @@ namespace asset_tool
             try
             {
                 var prepared = await Task.Run(() =>
-                    PartSplitter.Split(source)
-                                .Select((p, i) => Prepare($"part_{i + 1:D2}", p.X, p.Y, p.Image, ""))
-                                .ToList());
+                {
+                    var items = new List<PreparedPart>();
+                    try
+                    {
+                        int i = 0;
+                        foreach (var p in PartSplitter.Split(source))
+                            items.Add(Prepare($"part_{++i:D2}", p.X, p.Y, p.Image, ""));
+                        return items;
+                    }
+                    catch
+                    {
+                        foreach (var item in items) item.Thumbnail.Dispose();
+                        throw;
+                    }
+                });
+
+                if (_closed)
+                {
+                    foreach (var p in prepared) p.Thumbnail.Dispose();
+                    return;
+                }
 
                 ReplaceParts(prepared);
                 StatusText.Text = $"{Parts.Count}개 파츠 감지됨";
@@ -376,7 +412,7 @@ namespace asset_tool
             }
             finally
             {
-                SetBusy(false);
+                if (!_closed) SetBusy(false);
             }
         }
 
@@ -402,11 +438,25 @@ namespace asset_tool
                 var (extraction, prepared) = await Task.Run(() =>
                 {
                     var result = AtlasExtractor.ExtractPage(source, page, options);
-                    var items = result.Parts
-                                      .Select(p => Prepare(p.Region.ExportName, p.Region.X, p.Region.Y, p.Image, DescribeCleanup(p)))
-                                      .ToList();
-                    return (result, items);
+                    var items = new List<PreparedPart>(result.Parts.Count);
+                    try
+                    {
+                        foreach (var p in result.Parts)
+                            items.Add(Prepare(p.Region.ExportName, p.Region.X, p.Region.Y, p.Image, DescribeCleanup(p)));
+                        return (result, items);
+                    }
+                    catch
+                    {
+                        foreach (var item in items) item.Thumbnail.Dispose();
+                        throw;
+                    }
                 });
+
+                if (_closed)
+                {
+                    foreach (var p in prepared) p.Thumbnail.Dispose();
+                    return;
+                }
 
                 ReplaceParts(prepared);
                 StatusText.Text = DescribeExtraction(extraction, options, page, source, matchedPage != null);
@@ -417,7 +467,7 @@ namespace asset_tool
             }
             finally
             {
-                SetBusy(false);
+                if (!_closed) SetBusy(false);
             }
         }
 
@@ -507,12 +557,13 @@ namespace asset_tool
                         return count;
                     });
 
+                    if (_closed) return;
                     var overwriteNote = overwritten > 0 ? $" (기존 파일 {overwritten}개를 덮어씀)" : "";
                     StatusText.Text = $"{jobs.Count}개 파일을 저장했습니다: {folderPath}{overwriteNote}";
                 }
                 finally
                 {
-                    SetBusy(false);
+                    if (!_closed) SetBusy(false);
                 }
             }
             catch (Exception ex)
@@ -586,6 +637,7 @@ namespace asset_tool
                 _batchCts = cts;
                 var progress = new Progress<BatchProgress>(p =>
                 {
+                    if (_closed) return;
                     if (p.Total > 0)
                     {
                         BatchProgressBar.Maximum = p.Total;
@@ -600,20 +652,24 @@ namespace asset_tool
                 try
                 {
                     var summary = await Task.Run(() => BatchProcessor.Run(inputPath, outputPath, options, progress, cts.Token), cts.Token);
+                    if (_closed) return;
                     StatusText.Text = $"일괄 처리 완료: 아틀라스 {summary.Atlases}개 → 파츠 {summary.Parts}개 저장 " +
                                       $"(겹침 정리 {summary.CleanedRegions}개 리전, 복사한 PNG {summary.CopiedPngs}개, " +
                                       $"경고 {summary.Warnings}개, 실패 {summary.Failures}개). 로그 파일: {summary.LogPath}";
                 }
                 catch (OperationCanceledException) when (cts.IsCancellationRequested)
                 {
-                    AppendLog("— 취소됨 —");
-                    StatusText.Text = "일괄 처리를 취소했습니다. 이미 저장된 파일은 그대로 남아 있습니다.";
+                    if (!_closed)
+                    {
+                        AppendLog("— 취소됨 —");
+                        StatusText.Text = "일괄 처리를 취소했습니다. 이미 저장된 파일은 그대로 남아 있습니다.";
+                    }
                 }
                 finally
                 {
                     _batchCts = null;
                     cts.Dispose();
-                    SetBusy(false);
+                    if (!_closed) SetBusy(false);
                 }
             }
             catch (Exception ex)

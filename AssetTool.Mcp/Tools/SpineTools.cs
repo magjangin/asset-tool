@@ -84,8 +84,8 @@ public static partial class SpineTools
                     string thinned = chosen.Count < total ? $" (showing {chosen.Count})" : "";
                     rows.Add(new SheetRow(
                         g.Key,
-                        $"{total} frames {total / fps:0.##}s {crop.Width}x{crop.Height}{thinned}",
-                        chosen.Select(f => new SheetCell($"{f.Index / fps:0.00}s #{f.Index}", f.Path, crop)).ToList()));
+                        string.Create(CultureInfo.InvariantCulture, $"{total} frames {total / fps:0.##}s {crop.Width}x{crop.Height}{thinned}"),
+                        chosen.Select(f => new SheetCell(string.Create(CultureInfo.InvariantCulture, $"{f.Index / fps:0.00}s #{f.Index}"), f.Path, crop)).ToList()));
                 }
 
                 Directory.CreateDirectory(sheetsDir);
@@ -260,8 +260,11 @@ public static partial class SpineTools
         }
     }
 
-    private static string SafeName(string name) =>
-        Regex.Replace(name, "[" + Regex.Escape(new string(Path.GetInvalidFileNameChars())) + "]", "_");
+    private static string SafeName(string name)
+    {
+        var clean = ExportNamer.SanitizeSegment(name);
+        return clean.Length == 0 ? "anim" : clean;
+    }
 
     private static string? ResolveParts(string skelPath, string? partsDir, out string error)
     {
@@ -331,7 +334,7 @@ public static partial class SpineTools
             var raw = string.IsNullOrWhiteSpace(f.Name)
                 ? $"{skeleton}_{f.Animation}_{f.Time.ToString("0.00", CultureInfo.InvariantCulture)}s"
                 : f.Name;
-            var clean = Regex.Replace(raw, "[" + Regex.Escape(new string(Path.GetInvalidFileNameChars())) + "]", "_").Trim('.', ' ');
+            var clean = ExportNamer.SanitizeSegment(raw);
             if (clean.Length == 0) clean = "frame";
             var unique = clean;
             for (int n = 2; !used.Add(unique); n++) unique = $"{clean}_{n}";

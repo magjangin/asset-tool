@@ -19,7 +19,7 @@ namespace asset_tool
     {
         private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
         {
-            "CON", "PRN", "AUX", "NUL",
+            "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
             "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
             "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
         };
@@ -38,7 +38,10 @@ namespace asset_tool
                                .Where(s => s.Length > 0)
                                .ToList();
             if (segments.Count == 0)
-                segments.Add(SanitizeSegment(fallback));
+            {
+                var safeFallback = SanitizeSegment(fallback);
+                segments.Add(safeFallback.Length > 0 ? safeFallback : "part");
+            }
 
             var baseName = _mode switch
             {
@@ -54,7 +57,13 @@ namespace asset_tool
             return candidate;
         }
 
-        private static string SanitizeSegment(string segment)
+        public static bool IsReservedName(string name)
+        {
+            var baseName = name.Trim().TrimEnd('.', ' ').Split('.', 2)[0].TrimEnd(' ');
+            return ReservedNames.Contains(baseName);
+        }
+
+        public static string SanitizeSegment(string segment)
         {
             // Trailing dots are dropped by Windows anyway; trimming them also turns
             // "." / ".." into nothing, so a name can never climb out of the folder.
