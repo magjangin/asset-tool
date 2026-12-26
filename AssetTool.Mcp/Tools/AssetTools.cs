@@ -212,7 +212,8 @@ public static class BundleTools
                 psi.ArgumentList.Add(filterByName);
             }
 
-            using var proc = System.Diagnostics.Process.Start(psi)!;
+            using var proc = System.Diagnostics.Process.Start(psi)
+                ?? throw new InvalidOperationException("AssetStudioModCLI.exe를 실행하지 못했습니다.");
             var stdout = proc.StandardOutput.ReadToEndAsync(cancellationToken);
             var stderr = proc.StandardError.ReadToEndAsync(cancellationToken);
             try { await proc.WaitForExitAsync(cancellationToken); }

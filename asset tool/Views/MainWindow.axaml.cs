@@ -36,7 +36,7 @@ namespace asset_tool
             DragDrop.SetAllowDrop(this, true);
             AddHandler(DragDrop.DragOverEvent, OnDragOver);
             AddHandler(DragDrop.DropEvent, OnDrop);
-            Closing += (_, _) => _batchCts?.Cancel();
+            Closing += (_, _) => CancelBatch();
         }
 
         // ---------------------------------------------------------------- state
@@ -215,7 +215,10 @@ namespace asset_tool
                 var image = await Task.Run(() => RgbaImage.Decode(bytes));
 
                 var oldPreview = PreviewImage.Source as IDisposable;
-                PreviewImage.Source = new Bitmap(new MemoryStream(bytes));
+                using (var ms = new MemoryStream(bytes))
+                {
+                    PreviewImage.Source = new Bitmap(ms);
+                }
                 oldPreview?.Dispose();
 
                 _sourceImage = image;
@@ -601,7 +604,7 @@ namespace asset_tool
                                       $"(겹침 정리 {summary.CleanedRegions}개 리전, 복사한 PNG {summary.CopiedPngs}개, " +
                                       $"경고 {summary.Warnings}개, 실패 {summary.Failures}개). 로그 파일: {summary.LogPath}";
                 }
-                catch (OperationCanceledException)
+                catch (OperationCanceledException) when (cts.IsCancellationRequested)
                 {
                     AppendLog("— 취소됨 —");
                     StatusText.Text = "일괄 처리를 취소했습니다. 이미 저장된 파일은 그대로 남아 있습니다.";
@@ -619,7 +622,13 @@ namespace asset_tool
             }
         }
 
-        private void OnCancelBatchClick(object? sender, RoutedEventArgs e) => _batchCts?.Cancel();
+        private void OnCancelBatchClick(object? sender, RoutedEventArgs e) => CancelBatch();
+
+        private void CancelBatch()
+        {
+            try { _batchCts?.Cancel(); }
+            catch (ObjectDisposedException) { }
+        }
 
         private void AppendLog(string line)
         {
