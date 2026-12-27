@@ -24,6 +24,7 @@
   dotnet build "AssetTool.Mcp\AssetTool.Mcp.csproj" -c Release
   ```
 - MCP 실행/배포 스크립트: `scripts\run-mcp.cmd`
+- MCP 도구는 없는 인자를 거절한다(`AssetTool.Mcp/UnknownArguments.cs`, 2026-12-27). SDK는 말없이 버려서 `outputDir`를 잘못 적으면 기본 폴더에 파일을 만들고도 성공으로 알렸다.
 
 ## 상세 문서 라우팅 (docs/handover/)
 
