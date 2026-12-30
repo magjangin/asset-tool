@@ -2,8 +2,10 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Runtime.ExceptionServices;
 using System.Text;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace asset_tool
 {
@@ -262,16 +264,16 @@ namespace asset_tool
                     }
 
                     var extraction = AtlasExtractor.ExtractPage(image, page, options.Extract);
+                    var outputs = new List<(string Path, RgbaImage Image)>(extraction.Parts.Count);
                     foreach (var part in extraction.Parts)
                     {
                         var rel = namer.Next(part.Region.ExportName, $"part_{variantParts + 1:D2}");
-                        var outPath = Path.Combine(variantDir, rel + ".png");
-                        Directory.CreateDirectory(Path.GetDirectoryName(outPath)!);
-                        File.WriteAllBytes(outPath, part.Image.EncodePng());
+                        outputs.Add((Path.Combine(variantDir, rel + ".png"), part.Image));
                         atlasParts++;
                         variantParts++;
                         if (part.OverlapPixelsRemoved > 0) atlasCleaned++;
                     }
+                    WritePngs(outputs, ct);
 
                     if (variant == 0 && extraction.KeptUncleanedRegions.Count > 0)
                     {
@@ -296,6 +298,29 @@ namespace asset_tool
             log($"  {relAtlas} → {atlasParts}개{cleanedNote}");
             foreach (var note in notes)
                 log($"      ! {note}");
+        }
+
+        // Names must be handed out in order (duplicates get _2, _3 ...), but PNG compression,
+        // which takes most of the run, is independent per part, so only this step is parallel.
+        private static void WritePngs(IReadOnlyList<(string Path, RgbaImage Image)> outputs, CancellationToken ct)
+        {
+            foreach (var dir in outputs.Select(o => Path.GetDirectoryName(o.Path)!).Distinct(StringComparer.OrdinalIgnoreCase))
+                Directory.CreateDirectory(dir);
+
+            var options = new ParallelOptions
+            {
+                MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount, 2, 6),
+                CancellationToken = ct
+            };
+            try
+            {
+                Parallel.ForEach(outputs, options, o => File.WriteAllBytes(o.Path, o.Image.EncodePng()));
+            }
+            catch (AggregateException ex)
+            {
+                // The log shows ex.Message; keep it the real reason, not "One or more errors occurred".
+                ExceptionDispatchInfo.Capture(ex.InnerExceptions[0]).Throw();
+            }
         }
 
         // A skeleton with extra skins shows some slots empty in an editor until one of

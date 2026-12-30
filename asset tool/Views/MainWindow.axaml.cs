@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 
 namespace asset_tool
 {
@@ -635,23 +636,38 @@ namespace asset_tool
 
                 var cts = new CancellationTokenSource();
                 _batchCts = cts;
-                var progress = new Progress<BatchProgress>(p =>
+                var progress = new BatchProgressBuffer();
+                void ShowProgress()
                 {
                     if (_closed) return;
+                    var (p, newLines) = progress.Take();
                     if (p.Total > 0)
                     {
                         BatchProgressBar.Maximum = p.Total;
                         BatchProgressBar.Value = p.Done;
                         BatchProgressText.Text = $"{p.Done} / {p.Total}";
                     }
-                    if (p.LogLine != null)
-                        AppendLog(p.LogLine);
-                });
+                    if (newLines.Length == 0) return;
+                    _log.Append(newLines);
+                    ShowLog(LiveLogChars);
+                }
+                var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => ShowProgress());
 
                 SetBusy(true, batch: true);
+                timer.Start();
                 try
                 {
-                    var summary = await Task.Run(() => BatchProcessor.Run(inputPath, outputPath, options, progress, cts.Token), cts.Token);
+                    BatchSummary summary;
+                    try
+                    {
+                        summary = await Task.Run(() => BatchProcessor.Run(inputPath, outputPath, options, progress, cts.Token), cts.Token);
+                    }
+                    finally
+                    {
+                        timer.Stop();
+                        ShowProgress();
+                        if (!_closed) ShowLog(FinishedLogChars);
+                    }
                     if (_closed) return;
                     StatusText.Text = $"일괄 처리 완료: 아틀라스 {summary.Atlases}개 → 파츠 {summary.Parts}개 저장 " +
                                       $"(겹침 정리 {summary.CleanedRegions}개 리전, 복사한 PNG {summary.CopiedPngs}개, " +
@@ -661,7 +677,8 @@ namespace asset_tool
                 {
                     if (!_closed)
                     {
-                        AppendLog("— 취소됨 —");
+                        _log.AppendLine("— 취소됨 —");
+                        ShowLog(FinishedLogChars);
                         StatusText.Text = "일괄 처리를 취소했습니다. 이미 저장된 파일은 그대로 남아 있습니다.";
                     }
                 }
@@ -686,11 +703,46 @@ namespace asset_tool
             catch (ObjectDisposedException) { }
         }
 
-        private void AppendLog(string line)
+        // TextBox는 글자가 바뀔 때마다 전체를 다시 배치한다. 처리하는 동안에는 끝부분만, 끝나면 넉넉히 보여 준다.
+        private const int LiveLogChars = 20_000;
+        private const int FinishedLogChars = 300_000;
+
+        private void ShowLog(int maxChars)
         {
-            _log.AppendLine(line);
-            LogBox.Text = _log.ToString();
-            LogBox.CaretIndex = LogBox.Text.Length;
+            var start = Math.Max(0, _log.Length - maxChars);
+            var text = _log.ToString(start, _log.Length - start);
+            if (start > 0)
+                text = $"… 앞부분 생략 (전체 내용은 끝난 뒤 출력 폴더의 {BatchProcessor.LogFileName}) …{Environment.NewLine}" +
+                       text[(text.IndexOf('\n') + 1)..];
+            LogBox.Text = text;
+            LogBox.CaretIndex = text.Length;
+        }
+
+        // 일괄 처리는 한 줄마다 진행 상황을 보낸다. 줄마다 화면을 고치면 창이 멈추므로 모아 두고 화면이 주기적으로 가져간다.
+        private sealed class BatchProgressBuffer : IProgress<BatchProgress>
+        {
+            private readonly object _gate = new();
+            private readonly StringBuilder _newLines = new();
+            private BatchProgress _latest;
+
+            public void Report(BatchProgress value)
+            {
+                lock (_gate)
+                {
+                    _latest = value;
+                    if (value.LogLine != null) _newLines.AppendLine(value.LogLine);
+                }
+            }
+
+            public (BatchProgress Latest, string NewLines) Take()
+            {
+                lock (_gate)
+                {
+                    var lines = _newLines.ToString();
+                    _newLines.Clear();
+                    return (_latest, lines);
+                }
+            }
         }
     }
 }
