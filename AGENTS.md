@@ -25,6 +25,7 @@
   ```
 - MCP 실행/배포 스크립트: `scripts\run-mcp.cmd`
 - MCP 도구는 없는 인자를 거절한다(`AssetTool.Mcp/UnknownArguments.cs`, 2026-12-27). SDK는 말없이 버려서 `outputDir`를 잘못 적으면 기본 폴더에 파일을 만들고도 성공으로 알렸다.
+- MCP 답은 한글을 그대로 내보낸다(`Program.cs`의 `serializerOptions`, 2026-12-31). SDK 기본값은 `\uXXXX`로 풀어 보내 경로를 읽을 수 없고 답이 몇 배로 길어진다.
 
 ## 상세 문서 라우팅 (docs/handover/)
 
