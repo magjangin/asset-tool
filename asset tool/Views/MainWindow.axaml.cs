@@ -228,19 +228,29 @@ namespace asset_tool
             }
         }
 
-        private async Task LoadSourceAsync(byte[] bytes, string fileName)
+        private async Task LoadSourceAsync(byte[] bytes, string fileName, bool manageBusy = true)
         {
-            SetBusy(true);
+            if (manageBusy) SetBusy(true);
+            Bitmap? preview = null;
             try
             {
-                var image = await Task.Run(() => RgbaImage.Decode(bytes));
-                if (_closed) return;
+                var (image, decodedPreview) = await Task.Run(() =>
+                {
+                    var decoded = RgbaImage.Decode(bytes);
+                    using var ms = new MemoryStream(bytes);
+                    return (decoded, new Bitmap(ms));
+                });
+                preview = decodedPreview;
+                if (_closed)
+                {
+                    preview.Dispose();
+                    preview = null;
+                    return;
+                }
 
                 var oldPreview = PreviewImage.Source as IDisposable;
-                using (var ms = new MemoryStream(bytes))
-                {
-                    PreviewImage.Source = new Bitmap(ms);
-                }
+                PreviewImage.Source = preview;
+                preview = null;
                 oldPreview?.Dispose();
 
                 _sourceImage = image;
@@ -251,7 +261,8 @@ namespace asset_tool
             }
             finally
             {
-                if (!_closed) SetBusy(false);
+                preview?.Dispose();
+                if (manageBusy && !_closed) SetBusy(false);
             }
         }
 
@@ -364,7 +375,7 @@ namespace asset_tool
                     {
                         var bytes = await File.ReadAllBytesAsync(pngPath);
                         if (_closed) return;
-                        await LoadSourceAsync(bytes, Path.GetFileName(pngPath));
+                        await LoadSourceAsync(bytes, Path.GetFileName(pngPath), manageBusy: false);
                         message.Append($" · 페이지 PNG를 자동으로 열었습니다: {pngPath}");
                     }
                     else
@@ -664,6 +675,19 @@ namespace asset_tool
                     }
                     if (newLines.Length == 0) return;
                     _log.Append(newLines);
+                    if (_log.Length > FinishedLogChars * 2)
+                    {
+                        var trimAt = _log.Length - FinishedLogChars;
+                        for (int i = trimAt; i < _log.Length; i++)
+                        {
+                            if (_log[i] == '\n')
+                            {
+                                trimAt = i + 1;
+                                break;
+                            }
+                        }
+                        _log.Remove(0, Math.Min(trimAt, _log.Length));
+                    }
                     ShowLog(LiveLogChars);
                 }
                 var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => ShowProgress());
