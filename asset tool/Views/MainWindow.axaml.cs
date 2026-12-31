@@ -28,7 +28,7 @@ namespace asset_tool
         private bool _closed;
         private readonly StringBuilder _log = new();
 
-        public ObservableCollection<PartItem> Parts { get; } = new();
+        public ObservableCollection<PartItem> Parts { get; private set; } = new();
 
         public MainWindow()
         {
@@ -155,7 +155,8 @@ namespace asset_tool
 
         private void ReplaceParts(IEnumerable<PreparedPart> prepared)
         {
-            ClearParts();
+            ClearParts(updateCount: false);
+            var next = new ObservableCollection<PartItem>();
             foreach (var p in prepared)
             {
                 var item = new PartItem
@@ -170,27 +171,32 @@ namespace asset_tool
                     Note = p.Note
                 };
                 item.PropertyChanged += OnPartPropertyChanged;
-                Parts.Add(item);
+                next.Add(item);
             }
+            Parts = next;
+            PartsList.ItemsSource = next;
             UpdateSelectionCount();
         }
 
-        private void ClearParts()
+        private void ClearParts(bool updateCount = true)
         {
             var old = Parts.ToList();
-            Parts.Clear();
+            var empty = new ObservableCollection<PartItem>();
+            Parts = empty;
+            PartsList.ItemsSource = empty;
             foreach (var part in old)
             {
                 part.PropertyChanged -= OnPartPropertyChanged;
                 part.Dispose();
             }
-            UpdateSelectionCount();
+            if (updateCount) UpdateSelectionCount();
         }
 
         // ---------------------------------------------------------------- single file
 
         private async void OnOpenClick(object? sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             try
             {
                 var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -297,6 +303,7 @@ namespace asset_tool
 
         private async void OnAtlasOpenClick(object? sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             try
             {
                 var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
@@ -329,9 +336,12 @@ namespace asset_tool
 
         private async Task OpenAtlasAsync(string localPath)
         {
+            if (_busy) return;
+            SetBusy(true);
             try
             {
-                var pages = AtlasParser.Parse(localPath);
+                var pages = await Task.Run(() => AtlasParser.Parse(localPath));
+                if (_closed) return;
                 _atlasPages = pages;
                 AtlasPathText.Text = Path.GetFileName(localPath);
 
@@ -348,7 +358,8 @@ namespace asset_tool
                 // the PNG already open belongs to this atlas.
                 if (pages.Count > 0 && FindPage(pages, _sourceFileName) is null)
                 {
-                    var pngPath = PagePngLocator.FindNear(localPath, pages[0].ImageFile);
+                    var pngPath = await Task.Run(() => PagePngLocator.FindNear(localPath, pages[0].ImageFile));
+                    if (_closed) return;
                     if (pngPath != null)
                     {
                         var bytes = await File.ReadAllBytesAsync(pngPath);
@@ -369,13 +380,15 @@ namespace asset_tool
             {
                 ShowError("아틀라스를 읽지 못했습니다", ex);
             }
-
-            if (!_closed) UpdateActionButtons();
+            finally
+            {
+                if (!_closed) SetBusy(false);
+            }
         }
 
         private async void OnSplitClick(object? sender, RoutedEventArgs e)
         {
-            if (_sourceImage is null) return;
+            if (_busy || _sourceImage is null) return;
 
             var source = _sourceImage;
             SetBusy(true);
@@ -419,7 +432,7 @@ namespace asset_tool
 
         private async void OnAtlasSplitClick(object? sender, RoutedEventArgs e)
         {
-            if (_sourceImage is null || _atlasPages is null) return;
+            if (_busy || _sourceImage is null || _atlasPages is null) return;
 
             // Prefer the page whose declared image file name matches the loaded PNG;
             // fall back to the first one otherwise.
@@ -521,6 +534,7 @@ namespace asset_tool
 
         private async void OnExportClick(object? sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             try
             {
                 var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
@@ -577,6 +591,7 @@ namespace asset_tool
 
         private async void OnBatchClick(object? sender, RoutedEventArgs e)
         {
+            if (_busy) return;
             try
             {
                 var inputs = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions

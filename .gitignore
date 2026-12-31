@@ -15,6 +15,7 @@ obj/
 .temp/
 *.tmp
 *.part
+*.old
 
 # Local secrets & publish output
 .env*
