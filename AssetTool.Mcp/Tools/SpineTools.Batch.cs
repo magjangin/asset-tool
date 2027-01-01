@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text.RegularExpressions;
 using ModelContextProtocol.Server;
@@ -37,167 +38,49 @@ public static partial class SpineTools
     {
         try
         {
-            bool includeSkins;
-            switch (skins.Trim().ToLowerInvariant())
-            {
-                case "all": includeSkins = true; break;
-                case "default": includeSkins = false; break;
-                default: return new { ok = false, error = "skins는 all 또는 default여야 합니다." };
-            }
-            bool pickLargest;
-            switch (pick.Trim().ToLowerInvariant())
-            {
-                case "time": pickLargest = false; break;
-                case "largest": pickLargest = true; break;
-                default: return new { ok = false, error = "pick은 time 또는 largest여야 합니다." };
-            }
-            Regex candidatePattern;
-            try { candidatePattern = new Regex(candidateAnimations, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2)); }
-            catch (ArgumentException ex) { return new { ok = false, error = $"candidateAnimations 정규식 오류: {ex.Message}" }; }
+            if (ParseChoice(skins, "all", "default") is not { } includeSkins)
+                return new { ok = false, error = "skins는 all 또는 default여야 합니다." };
+            if (ParseChoice(pick, "largest", "time") is not { } pickLargest)
+                return new { ok = false, error = "pick은 time 또는 largest여야 합니다." };
+            if (!TryParseRegex(candidateAnimations, nameof(candidateAnimations), out var candidatePattern, out var patternError))
+                return new { ok = false, error = patternError };
             if (!Directory.Exists(rootDir))
                 return new { ok = false, error = $"폴더가 없습니다: {rootDir}" };
             if (time < 0 || fps <= 0 || importScale <= 0 || padding < 0)
                 return new { ok = false, error = "time, fps, importScale, padding 값이 올바르지 않습니다." };
-            Regex pattern;
-            try { pattern = new Regex(skeletonPattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2)); }
-            catch (ArgumentException ex) { return new { ok = false, error = $"skeletonPattern 정규식 오류: {ex.Message}" }; }
+            if (!TryParseRegex(skeletonPattern, nameof(skeletonPattern), out var pattern, out patternError))
+                return new { ok = false, error = patternError };
             var wanted = ParseSceneNumbers(scenes, out var scenesError);
             if (scenesError is not null) return new { ok = false, error = scenesError };
-
-            var sceneDirs = Directory.Exists(Path.Combine(rootDir, "원본"))
-                ? new List<string> { Path.GetFullPath(rootDir) }
-                : Directory.EnumerateDirectories(rootDir).Where(d => Directory.Exists(Path.Combine(d, "원본")))
-                           .OrderBy(d => d, StringComparer.OrdinalIgnoreCase).ToList();
-            sceneDirs = sceneDirs.Where(d => wanted is null || (TrailingNumber(Path.GetFileName(d)) is { } n && wanted.Contains(n))).ToList();
+            var sceneDirs = FindSceneDirs(rootDir, wanted);
             if (sceneDirs.Count == 0)
                 return new { ok = false, error = "해당하는 장면 폴더가 없습니다 (<장면 폴더>\\원본 구조여야 합니다)." };
 
-            var settings = new SpineSettings { CliPath = spineCliPath, Version = spineVersion, ImportScale = importScale };
-            // Frame 0 is all that is needed at time 0, so sample coarsely and keep the export small.
-            double sampleFps = time == 0 && !pickLargest ? 1 : fps;
-
+            var options = new SceneBatchOptions(
+                OutputDir: outputDir,
+                Settings: new SpineSettings { CliPath = spineCliPath, Version = spineVersion, ImportScale = importScale },
+                SkeletonPattern: pattern,
+                Animation: animation,
+                Time: time,
+                // Frame 0 is all that is needed at time 0, so sample coarsely and keep the export small.
+                SampleFps: time == 0 && !pickLargest ? 1 : fps,
+                Crop: cropToContent,
+                Padding: padding,
+                IncludeSkins: includeSkins,
+                LargestAmong: pickLargest ? candidatePattern : null);
             return await Task.Run<object>(() =>
             {
-                var sceneResults = new List<object>();
-                int total = 0;
-                bool allOk = true;
-                foreach (var sceneDir in sceneDirs)
+                var results = sceneDirs.ConvertAll(dir => SceneBatch.Render(dir, options, cancellationToken));
+                return new
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var sceneName = Path.GetFileName(sceneDir);
-                    var skels = Directory.EnumerateFiles(Path.Combine(sceneDir, "원본"), "*.skel")
-                                         .Where(f => pattern.IsMatch(Path.GetFileNameWithoutExtension(f)))
-                                         .OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList();
-                    var rendered = new List<string>();
-                    var missingAnimation = new List<string>();
-                    var noParts = new List<string>();
-                    var empty = new List<string>();
-                    var skinVariants = new List<string>();
-                    var chosen = new List<string>();
-                    var warnings = new List<string>();
-                    string? error = null;
-
-                    try
-                    {
-                        var groups = new Dictionary<string, List<string>>(StringComparer.OrdinalIgnoreCase);
-                        foreach (var skel in skels)
-                        {
-                            var parts = SpineRenderer.GuessPartsDir(skel);
-                            if (parts is null) { noParts.Add(Path.GetFileNameWithoutExtension(skel)); continue; }
-                            if (!groups.TryGetValue(parts, out var list)) groups[parts] = list = new List<string>();
-                            list.Add(skel);
-                        }
-
-                        // One editor project holds all its skeletons at once, so memory grows with their number
-                        // (skin variants included): keep each project to about MaxSkeletonsPerProject.
-                        var chunks = new List<(string PartsDir, List<string> Files)>();
-                        foreach (var (partsDir, files) in groups)
-                        {
-                            var current = new List<string>();
-                            int cost = 0;
-                            foreach (var file in files)
-                            {
-                                int fileCost = 1 + (includeSkins ? SkelSkinReader.TryRead(file)?.ExtraSkins.Count ?? 0 : 0);
-                                if (current.Count > 0 && cost + fileCost > MaxSkeletonsPerProject)
-                                {
-                                    chunks.Add((partsDir, current));
-                                    current = new List<string>();
-                                    cost = 0;
-                                }
-                                current.Add(file);
-                                cost += fileCost;
-                            }
-                            if (current.Count > 0) chunks.Add((partsDir, current));
-                        }
-
-                        int groupIndex = 0;
-                        foreach (var (partsDir, files) in chunks)
-                        {
-                            var work = Path.Combine(outputDir, WorkFolder, sceneName, $"g{groupIndex++}");
-                            var project = SpineRenderer.PrepareMany(files, partsDir, work, settings, includeSkins, cancellationToken);
-                            var names = project.Skeletons;
-                            skinVariants.AddRange(names.Where(n => n.Contains("__")));
-                            var framesDir = Path.Combine(work, FramesFolder);
-                            // Without a crop every PNG needs the same scene-wide canvas; with it, tight per-frame bounds are far cheaper to export.
-                            var frames = SpineRenderer.ExportAllSkeletons(project, names, framesDir, sampleFps, maxBounds: !cropToContent, scalePercent: 100, cancellationToken);
-
-                            var outDir = Path.Combine(outputDir, sceneName);
-                            Directory.CreateDirectory(outDir);
-                            var picked = pickLargest
-                                ? PickLargestFrames(names, frames, candidatePattern)
-                                : new Dictionary<string, SpineFrame>();
-
-                            foreach (var name in names)
-                            {
-                                string source;
-                                if (pickLargest)
-                                {
-                                    if (!picked.TryGetValue(name, out var best)) { missingAnimation.Add(name); continue; }
-                                    source = best.Path;
-                                    chosen.Add(string.Create(CultureInfo.InvariantCulture, $"{name} = {best.Animation}@{best.Index / sampleFps:0.00}"));
-                                }
-                                else
-                                {
-                                    var own = frames.Where(f => f.Skeleton == name && f.Animation == animation).OrderBy(f => f.Index).ToList();
-                                    if (own.Count == 0) { missingAnimation.Add(name); continue; }
-                                    int index = Math.Clamp((int)Math.Round(time * sampleFps), 0, own[^1].Index);
-                                    source = own.First(f => f.Index == index).Path;
-                                }
-                                var dest = Path.Combine(outDir, name + ".png");
-                                if (!SaveFrame(source, dest, cropToContent, padding)) { empty.Add(name); continue; }
-                                rendered.Add(name);
-                            }
-                            warnings.AddRange(project.Warnings.Where(w => !w.Contains("dimensions changed", StringComparison.OrdinalIgnoreCase)));
-                            Directory.Delete(framesDir, recursive: true); // full-canvas frames are large and not needed any more
-                        }
-                    }
-                    catch (OperationCanceledException) { throw; }
-                    catch (Exception ex) { error = ex.Message; allOk = false; }
-
-                    // A skeleton that now only has skin variants may still have a plain file from an earlier run
-                    // (typically just its shadow). Report those, never delete them.
-                    var stale = skinVariants.Select(v => v[..v.IndexOf("__", StringComparison.Ordinal)]).Distinct()
-                                            .Where(b => !rendered.Contains(b) && File.Exists(Path.Combine(outputDir, sceneName, b + ".png")))
-                                            .ToList();
-
-                    total += rendered.Count;
-                    sceneResults.Add(new
-                    {
-                        scene = sceneName,
-                        matched = skels.Count,
-                        renderedCount = rendered.Count,
-                        rendered,
-                        missingAnimation,
-                        noPartsFolder = noParts,
-                        emptyImage = empty,
-                        skinVariants,
-                        chosenFrames = chosen,
-                        stalePlainFiles = stale,
-                        warnings = warnings.Distinct().Take(10),
-                        error
-                    });
-                }
-                return new { ok = allOk, animation, time, importScale, totalRendered = total, outputDir = Path.GetFullPath(outputDir), scenes = sceneResults };
+                    ok = results.TrueForAll(r => r.Error is null),
+                    animation,
+                    time,
+                    importScale,
+                    totalRendered = results.Sum(r => r.Rendered.Count),
+                    outputDir = Path.GetFullPath(outputDir),
+                    scenes = results.ConvertAll(r => r.Report())
+                };
             }, cancellationToken);
         }
         catch (OperationCanceledException)
@@ -208,6 +91,39 @@ public static partial class SpineTools
         {
             return new { ok = false, error = ex.Message };
         }
+    }
+
+    /// <summary>true for <paramref name="yes"/>, false for <paramref name="no"/>, null for anything else.</summary>
+    private static bool? ParseChoice(string value, string yes, string no)
+    {
+        value = value.Trim();
+        if (value.Equals(yes, StringComparison.OrdinalIgnoreCase)) return true;
+        return value.Equals(no, StringComparison.OrdinalIgnoreCase) ? false : null;
+    }
+
+    private static bool TryParseRegex(string text, string argument, [NotNullWhen(true)] out Regex? regex, out string? error)
+    {
+        try
+        {
+            regex = new Regex(text, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(2));
+            error = null;
+            return true;
+        }
+        catch (ArgumentException ex)
+        {
+            regex = null;
+            error = $"{argument} 정규식 오류: {ex.Message}";
+            return false;
+        }
+    }
+
+    private static List<string> FindSceneDirs(string rootDir, HashSet<int>? wanted)
+    {
+        IEnumerable<string> dirs = Directory.Exists(Path.Combine(rootDir, OriginalFolder))
+            ? [Path.GetFullPath(rootDir)]
+            : Directory.EnumerateDirectories(rootDir).Where(d => Directory.Exists(Path.Combine(d, OriginalFolder)))
+                       .OrderBy(d => d, StringComparer.OrdinalIgnoreCase);
+        return dirs.Where(d => wanted is null || (TrailingNumber(Path.GetFileName(d)) is { } n && wanted.Contains(n))).ToList();
     }
 
     // pick='largest'. The frame with the most painted pixels among the candidate animations; with none, among the last

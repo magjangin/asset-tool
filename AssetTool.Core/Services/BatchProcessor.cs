@@ -177,66 +177,20 @@ namespace asset_tool
                 return;
             }
 
-            var relDir = Path.GetDirectoryName(relAtlas) ?? "";
-            var notes = new List<string>();
-            string outDir;
-            if (options.FlattenFolders)
-            {
-                var stem = AtlasStem(atlasPath);
-                var flatName = stem;
-                for (int n = 2; !usedFlatNames.Add(flatName); n++)
-                    flatName = $"{stem}_{n}";
-                if (flatName != stem)
-                {
-                    summary.Warnings++;
-                    notes.Add($"같은 이름의 아틀라스가 있어 폴더 이름을 {flatName}(으)로 저장");
-                }
-                outDir = Path.Combine(outputRoot, flatName);
-            }
-            else
-            {
-                outDir = Path.Combine(outputRoot, relDir, AtlasStem(atlasPath));
-            }
-            // Per page, every picture the atlas might mean (usually exactly one).
-            var candidates = new List<List<string>?>();
-            foreach (var page in pages)
-            {
-                var found = PagePngLocator.Find(atlasPath, page.ImageFile, pngsByName);
-                if (found is null)
-                {
-                    summary.Warnings++;
-                    notes.Add($"페이지 PNG를 찾지 못함: {page.ImageFile}");
-                    candidates.Add(null);
-                    continue;
-                }
-                var variants = PagePngLocator.FindVariants(found);
-                foreach (var v in variants) usedPngs.Add(v);
-
-                // A same-named texture whose size differs from the atlas page is a
-                // different picture, not a variant of this page. If some candidates match
-                // the declared size exactly, those are the real ones.
-                if (variants.Count > 1 && page.Width > 0 && page.Height > 0)
-                {
-                    var exact = variants.Where(v => PagePngLocator.ReadPngSize(v) == (page.Width, page.Height)).ToList();
-                    if (exact.Count > 0 && exact.Count < variants.Count)
-                    {
-                        notes.Add($"{page.ImageFile}와 이름이 같지만 크기가 아틀라스({page.Width}x{page.Height})와 다른 텍스처 " +
-                                  $"{variants.Count - exact.Count}장은 다른 그림이라 제외");
-                        variants = exact;
-                    }
-                }
-                candidates.Add(variants);
-            }
+            var notes = new AtlasNotes(summary);
+            var outDir = ChooseOutputDir(atlasPath, relAtlas, outputRoot, options.FlattenFolders, usedFlatNames, notes);
+            // Per page, every picture the atlas might mean (usually exactly one; null when none was found).
+            var pictures = pages.ConvertAll(page => FindPagePictures(atlasPath, page, pngsByName, usedPngs, notes));
 
             // Several different pictures under one name: output every one of them,
             // in a stable order. The first keeps the plain folder, the rest get _v2, _v3.
-            int variantCount = Math.Max(1, candidates.Max(c => c?.Count ?? 0));
+            int variantCount = Math.Max(1, pictures.Max(c => c?.Count ?? 0));
             if (variantCount > 1)
             {
-                summary.Warnings++;
-                notes.Add($"같은 이름의 서로 다른 텍스처가 {variantCount}장 있어 모두 저장 (폴더 {Path.GetFileName(outDir)}, " +
-                          $"{string.Join(", ", Enumerable.Range(2, variantCount - 1).Select(n => $"{Path.GetFileName(outDir)}_v{n}"))}). " +
-                          "어느 쪽이 원래 짝인지 파일만으로는 알 수 없습니다");
+                var name = Path.GetFileName(outDir);
+                notes.Warn($"같은 이름의 서로 다른 텍스처가 {variantCount}장 있어 모두 저장 (폴더 {name}, " +
+                           $"{string.Join(", ", Enumerable.Range(2, variantCount - 1).Select(n => $"{name}_v{n}"))}). " +
+                           "어느 쪽이 원래 짝인지 파일만으로는 알 수 없습니다");
             }
 
             int atlasParts = 0, atlasCleaned = 0;
@@ -247,47 +201,25 @@ namespace asset_tool
                     usedFlatNames.Add(Path.GetFileName(variantDir));
                 var namer = new ExportNamer(options.Naming); // one namespace per output folder
                 int variantParts = 0;
-
-                for (int pageIndex = 0; pageIndex < pages.Count; pageIndex++)
+                for (int i = 0; i < pages.Count; i++)
                 {
                     ct.ThrowIfCancellationRequested();
-                    var page = pages[pageIndex];
-                    var pageCandidates = candidates[pageIndex];
-                    if (pageCandidates is null) continue;
-                    var pngPath = pageCandidates[Math.Min(variant, pageCandidates.Count - 1)];
-
-                    var image = RgbaImage.Load(pngPath);
-                    if (variant == 0 && page.Width > 0 && page.Height > 0 && (page.Width != image.Width || page.Height != image.Height))
-                    {
-                        summary.Warnings++;
-                        notes.Add($"{page.ImageFile} 크기가 아틀라스({page.Width}x{page.Height})와 PNG({image.Width}x{image.Height})에서 다름 → 아틀라스 크기로 보정해 처리 (화질이 약간 떨어질 수 있음)");
-                    }
-
-                    var extraction = AtlasExtractor.ExtractPage(image, page, options.Extract);
+                    if (pictures[i] is not { } candidates) continue;
+                    var image = RgbaImage.Load(candidates[Math.Min(variant, candidates.Count - 1)]);
+                    var extraction = AtlasExtractor.ExtractPage(image, pages[i], options.Extract);
                     var outputs = new List<(string Path, RgbaImage Image)>(extraction.Parts.Count);
                     foreach (var part in extraction.Parts)
                     {
-                        var rel = namer.Next(part.Region.ExportName, $"part_{variantParts + 1:D2}");
+                        var rel = namer.Next(part.Region.ExportName, $"part_{++variantParts:D2}");
                         outputs.Add((Path.Combine(variantDir, rel + ".png"), part.Image));
-                        atlasParts++;
-                        variantParts++;
-                        if (part.OverlapPixelsRemoved > 0) atlasCleaned++;
                     }
                     WritePngs(outputs, ct);
-
-                    if (variant == 0 && extraction.KeptUncleanedRegions.Count > 0)
-                    {
-                        summary.Warnings++;
-                        notes.Add($"겹침 정리 시 통째로 사라질 리전은 정리 없이 그대로 사용: {string.Join(", ", extraction.KeptUncleanedRegions)}");
-                    }
-
-                    if (variant == 0 && extraction.SkippedRegions.Count > 0)
-                    {
-                        summary.Warnings++;
-                        notes.Add($"범위를 벗어나 제외: {string.Join(", ", extraction.SkippedRegions)}");
-                    }
+                    atlasCleaned += extraction.Parts.Count(part => part.OverlapPixelsRemoved > 0);
+                    // The other variants are the same regions again, so they would only repeat the first one's notes.
+                    if (variant == 0) notes.AddPageProblems(pages[i], image, extraction);
                     summary.Pages++;
                 }
+                atlasParts += variantParts;
             }
 
             summary.Atlases++;
@@ -296,8 +228,70 @@ namespace asset_tool
 
             var cleanedNote = atlasCleaned > 0 ? $", 겹침 정리 {atlasCleaned}개" : "";
             log($"  {relAtlas} → {atlasParts}개{cleanedNote}");
-            foreach (var note in notes)
+            foreach (var note in notes.Lines)
                 log($"      ! {note}");
+        }
+
+        // What to tell about one atlas, in the order it was noticed. Warn also counts it in the summary.
+        private sealed class AtlasNotes(BatchSummary summary)
+        {
+            public List<string> Lines { get; } = new();
+
+            public void Note(string text) => Lines.Add(text);
+
+            public void Warn(string text)
+            {
+                summary.Warnings++;
+                Lines.Add(text);
+            }
+
+            public void AddPageProblems(AtlasPage page, RgbaImage image, PageExtraction extraction)
+            {
+                if (page.Width > 0 && page.Height > 0 && (page.Width != image.Width || page.Height != image.Height))
+                    Warn($"{page.ImageFile} 크기가 아틀라스({page.Width}x{page.Height})와 PNG({image.Width}x{image.Height})에서 다름 → 아틀라스 크기로 보정해 처리 (화질이 약간 떨어질 수 있음)");
+                if (extraction.KeptUncleanedRegions.Count > 0)
+                    Warn($"겹침 정리 시 통째로 사라질 리전은 정리 없이 그대로 사용: {string.Join(", ", extraction.KeptUncleanedRegions)}");
+                if (extraction.SkippedRegions.Count > 0)
+                    Warn($"범위를 벗어나 제외: {string.Join(", ", extraction.SkippedRegions)}");
+            }
+        }
+
+        private static string ChooseOutputDir(string atlasPath, string relAtlas, string outputRoot, bool flatten,
+                                              HashSet<string> usedFlatNames, AtlasNotes notes)
+        {
+            var stem = AtlasStem(atlasPath);
+            if (!flatten)
+                return Path.Combine(outputRoot, Path.GetDirectoryName(relAtlas) ?? "", stem);
+
+            var flatName = stem;
+            for (int n = 2; !usedFlatNames.Add(flatName); n++)
+                flatName = $"{stem}_{n}";
+            if (flatName != stem)
+                notes.Warn($"같은 이름의 아틀라스가 있어 폴더 이름을 {flatName}(으)로 저장");
+            return Path.Combine(outputRoot, flatName);
+        }
+
+        private static List<string>? FindPagePictures(string atlasPath, AtlasPage page, IReadOnlyDictionary<string, List<string>> pngsByName,
+                                                      HashSet<string> usedPngs, AtlasNotes notes)
+        {
+            var found = PagePngLocator.Find(atlasPath, page.ImageFile, pngsByName);
+            if (found is null)
+            {
+                notes.Warn($"페이지 PNG를 찾지 못함: {page.ImageFile}");
+                return null;
+            }
+            var variants = PagePngLocator.FindVariants(found);
+            usedPngs.UnionWith(variants);
+
+            // A same-named texture whose size differs from the atlas page is a
+            // different picture, not a variant of this page. If some candidates match
+            // the declared size exactly, those are the real ones.
+            if (variants.Count <= 1 || page.Width <= 0 || page.Height <= 0) return variants;
+            var exact = variants.Where(v => PagePngLocator.ReadPngSize(v) == (page.Width, page.Height)).ToList();
+            if (exact.Count == 0 || exact.Count == variants.Count) return variants;
+            notes.Note($"{page.ImageFile}와 이름이 같지만 크기가 아틀라스({page.Width}x{page.Height})와 다른 텍스처 " +
+                       $"{variants.Count - exact.Count}장은 다른 그림이라 제외");
+            return exact;
         }
 
         // Names must be handed out in order (duplicates get _2, _3 ...), but PNG compression,

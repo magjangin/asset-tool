@@ -27,6 +27,9 @@
 - MCP 도구는 없는 인자를 거절한다(`AssetTool.Mcp/UnknownArguments.cs`, 2026-12-27). SDK는 말없이 버려서 `outputDir`를 잘못 적으면 기본 폴더에 파일을 만들고도 성공으로 알렸다.
 - MCP 답은 한글을 그대로 내보낸다(`Program.cs`의 `serializerOptions`, 2026-12-31). SDK 기본값은 `\uXXXX`로 풀어 보내 경로를 읽을 수 없고 답이 몇 배로 길어진다.
 
+- `spineCliPath`로 준 경로가 없으면 오류로 끝낸다(`SpineRenderer.RequireCli`, 2027-01-01). 예전에는 말없이 기본 위치의 Spine을 써서 경로를 잘못 적은 것을 알 수 없었다.
+- `spine_render_batch`는 장면마다 `SceneBatch`(`AssetTool.Mcp/Tools/SpineTools.SceneBatch.cs`)가 맡는다. 한 장면이 실패해도 나머지는 계속한다. 아틀라스 하나는 `BatchProcessor.ProcessAtlas`가 맡고, 알릴 말은 `AtlasNotes`에 모은다.
+
 ## 상세 문서 라우팅 (docs/handover/)
 
 | 문서 | 설명 |

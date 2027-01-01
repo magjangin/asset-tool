@@ -56,12 +56,19 @@ namespace asset_tool
         public const string CliEnvVar = "SPINE_CLI";
         private const string DefaultCli = @"C:\Program Files\Spine\Spine.com";
 
+        // A path the caller names is the only one tried: running some other Spine instead would hide the typo.
         public static string? FindCli(string? explicitPath)
         {
-            foreach (var c in new[] { explicitPath, Environment.GetEnvironmentVariable(CliEnvVar), DefaultCli })
-                if (!string.IsNullOrWhiteSpace(c) && File.Exists(c)) return c;
-            return null;
+            var candidates = string.IsNullOrWhiteSpace(explicitPath)
+                ? new[] { Environment.GetEnvironmentVariable(CliEnvVar), DefaultCli }
+                : new[] { explicitPath };
+            return candidates.FirstOrDefault(c => !string.IsNullOrWhiteSpace(c) && File.Exists(c));
         }
+
+        private static string RequireCli(string? explicitPath) =>
+            FindCli(explicitPath) ?? throw new FileNotFoundException(string.IsNullOrWhiteSpace(explicitPath)
+                ? $"Spine.com을 찾을 수 없습니다. spineCliPath를 주거나 환경변수 {CliEnvVar}를 설정하세요."
+                : $"Spine.com을 찾을 수 없습니다: {explicitPath}");
 
         // "<bundle>\원본\X.skel" -> "<bundle>\파츠\X" (what extract_and_split writes).
         public static string? GuessPartsDir(string skelPath)
@@ -92,8 +99,7 @@ namespace asset_tool
         public static SpineProject Prepare(string skelPath, string partsDir, string workDir,
                                            SpineSettings settings, CancellationToken ct)
         {
-            var cli = FindCli(settings.CliPath)
-                ?? throw new FileNotFoundException($"Spine.com을 찾을 수 없습니다. spineCliPath를 주거나 환경변수 {CliEnvVar}를 설정하세요.");
+            var cli = RequireCli(settings.CliPath);
             skelPath = Path.GetFullPath(skelPath);
             partsDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(partsDir));
             workDir = Path.GetFullPath(workDir);
@@ -168,8 +174,7 @@ namespace asset_tool
         public static SpineProject PrepareMany(IReadOnlyList<string> skelPaths, string partsDir, string workDir,
                                                SpineSettings settings, bool skinVariants, CancellationToken ct)
         {
-            var cli = FindCli(settings.CliPath)
-                ?? throw new FileNotFoundException($"Spine.com을 찾을 수 없습니다. spineCliPath를 주거나 환경변수 {CliEnvVar}를 설정하세요.");
+            var cli = RequireCli(settings.CliPath);
             partsDir = Path.TrimEndingDirectorySeparator(Path.GetFullPath(partsDir));
             workDir = Path.GetFullPath(workDir);
             Directory.CreateDirectory(workDir);
